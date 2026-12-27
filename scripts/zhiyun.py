@@ -1,5 +1,6 @@
 """知运。标准输入只收 JSON，面向本人的私聊环境。"""
 import argparse
+import hashlib
 import json
 from datetime import date,datetime,timedelta,timezone
 from pathlib import Path
@@ -75,7 +76,7 @@ def overview(s,now):
                 next=r.next_due(now,job,s) if job else None,
                 message="仅显示本机状态。定时任务、聊天送达和设备提醒需分别核对。")
 
-def execute(s,cmd,arg,now,*,confirmed=False,token=None):
+def execute(s,cmd,arg,now,*,confirmed=False,token=None,with_card=False):
     check(cmd in READ|WRITE|EXTRA|{"show","plan","ask","dispatch","notes"},"无法识别此操作。")
     check(isinstance(arg,dict),"参数请使用 JSON 对象。")
     if cmd in WRITE:
@@ -245,7 +246,7 @@ def execute(s,cmd,arg,now,*,confirmed=False,token=None):
         next_time=r.next_due(now,settings,s)
         if cmd=="plan":
             existing=s.get("job")
-            return {"planned":settings,"personalized":bool(base["birth"]),"outfit":base["outfit"],"mode":"east","next":next_time,"binding":existing["binding"] if existing else secrets.token_hex(8),
+            return {"planned":settings,"personalized":bool(base["birth"]),"day_card":bool(base["birth"] and base["day_card"]),"outfit":base["outfit"],"mode":"east","next":next_time,"binding":existing["binding"] if existing else secrets.token_hex(8),
                     "existing":existing,"message":"这是预览。尚未创建或修改宿主任务。"}
         check(isinstance(binding,str) and re.fullmatch("[0-9a-f]{16}",binding),"请传回预览中的任务标识。")
         check(not s.get("job") or s["job"]["binding"]==binding,"已有一个绑定。请核对原任务，不要新建第二个。")
@@ -286,6 +287,9 @@ def execute(s,cmd,arg,now,*,confirmed=False,token=None):
     if view=="share":
         fields=report.public_fields(local,p,daily)
         return {"svg":poster.svg(*fields,d if arg.get("date") is True else ""),"quote":fields[1]}
+    if with_card and view=="today" and cmd!="dispatch":
+        check(p["mode"]=="east" and p["birth"],"个人日签需要八字，请先提供本次生辰或使用已存资料。")
+        check(p["day_card"],"已关闭个人日签图片。本次需要可在 use 中开启 day_card。")
     if view=="today" and p["mode"]!="east":
         hand_for(daily,p,arg)
         if not guest:
@@ -303,14 +307,19 @@ def execute(s,cmd,arg,now,*,confirmed=False,token=None):
         if not guest:
             daily["shift"]=shift
             s["daily"]=daily
-    out=report.pack(local,p,daily,forecast, bool(arg.get("alt")),view,shift)
+    out=report.pack(local,p,daily,forecast, bool(arg.get("alt")),view,shift,with_card=with_card or cmd=="dispatch")
     if want_weather and not forecast:
+        if "svg" in out:
+            out["caption"]=(out.get("caption","")+"\n本次没查到可靠天气，搭配未用预报。").strip()
         out["text"]+="\n本次没查到可靠天气，搭配未用预报。"
     if not guest and p["history"] and out.get("topic") and view=="today":
         s.setdefault("topics",{})[d]=out["topic"]
     if cmd=="dispatch":
         s.setdefault("issued",{})[d]=local.isoformat(timespec="seconds")
-        return {"send":True,"text":out["text"],"generated_at":s["issued"][d]}
+        msg={"send":True,"text":out["text"],"generated_at":s["issued"][d]}
+        if "svg" in out:
+            msg.update(svg=out["svg"],caption=out.get("caption",""))
+        return msg
     if guest and ("card" in daily or "options" in daily):
         out["session"]=daily
     return out
@@ -332,6 +341,10 @@ def doctor():
         b=dict(date="1990-05-15",calendar="solar",place="杭州",time="14:30",tz="Asia/Shanghai")
         sample=execute(s,"intake",{"birth":b},t)
         check(sample["east"]["stem"]=="庚" and sample["saved"] is False,"排盘异常。")
+        signed=execute({},"preview",{"use":{"birth":b}},t,with_card=True)
+        check(all(w in signed["svg"] and w in signed["text"] for w in
+                  ("庚金日主","财运","事业运","感情运","宜","忌","幸运色","穿搭")),"个人日签异常。")
+        check("杭州" not in signed["svg"] and "橙色围巾" not in signed["svg"],"日签隐私检查失败。")
         check("svg" in execute(s,"portrait",{"guest":True,"use":{"birth":b}},t)["svg"],"四柱图异常。")
         check(execute(s,"cycles",{"guest":True,"use":{"birth":b},"direction":"forward",
                                   "year":2027},t)["periods"],"排运异常。")
@@ -341,8 +354,45 @@ def doctor():
         check("svg" in guide.picture({"kind":"lots","number":1}),"签诗图异常。")
         check(len(execute(s,"spread",{"auto":True},t)["cards"])==3,"牌阵异常。")
         check("知运" in execute(s,"pocket",{},t)["html"],"离线版异常。")
-    return {"ok":True,"version":VERSION,"checks":["初次排盘","四柱图","大运流年","主动合看","签诗图","三张牌阵","随身签","临时档案写入重读","农历","78 张牌双向","同日同牌","月相","穿搭","分享过滤"],
+    return {"ok":True,"version":VERSION,"checks":["初次排盘","八字日签图文","四柱图","大运流年","主动合看","签诗图","三张牌阵","随身签","临时档案写入重读","农历","78 张牌双向","同日同牌","月相","穿搭","分享过滤"],
             "not_checked":["宿主持久目录","天气联网","Muse 定时和通知"]}
+
+def _retire(root, record):
+    """只移除自己登记且内容未改的上一张，保留用户另存或编辑的图。"""
+    if not isinstance(record,dict) or not re.fullmatch(r"zy-day-[a-z0-9_]{8,32}\.svg",str(record.get("file"))):
+        return
+    path=root/record["file"]
+    try:
+        if (not path.is_symlink() and path.is_file() and path.stat().st_size<500000
+                and hashlib.sha256(path.read_bytes()).hexdigest()==record.get("sha256")):
+            path.unlink()
+    except OSError:
+        pass
+
+
+def _attach(state,root,msg):
+    """在档案锁内落地一份图片。无附件能力时 text 仍可直接投递。"""
+    graphic=msg.pop("svg",None)
+    previous=state.pop("rendered",None)
+    _retire(root,previous)
+    if graphic is None:
+        return
+    data=graphic.encode("utf-8")
+    name=None
+    try:
+        with tempfile.NamedTemporaryFile(mode="wb",prefix="zy-day-",suffix=".svg",dir=root,delete=False) as f:
+            name=Path(f.name)
+            f.write(data)
+        msg["attachment"]=str(name.resolve())
+        state["rendered"]={"file":name.name,"sha256":hashlib.sha256(data).hexdigest()}
+    except OSError:
+        msg.pop("caption",None)
+        if name is not None:
+            try:
+                name.unlink(missing_ok=True)
+            except OSError:
+                pass
+
 
 def main():
     for stream in (sys.stdin,sys.stdout,sys.stderr):
@@ -360,7 +410,7 @@ def main():
         arg=json.loads(sys.stdin.read(32769)) if args.json else {}
         check(isinstance(arg,dict),"参数应为 JSON 对象。")
         check(not args.html or args.cmd=="pocket","仅随身签支持 HTML。")
-        check(not args.svg or args.cmd in ("picture","share","portrait") or (args.cmd=="preview" and arg.get("view")=="share"),
+        check(not args.svg or args.cmd in ("picture","share","portrait","today") or (args.cmd=="preview" and arg.get("view","today") in ("today","share")),
               "仅图卡命令支持 SVG 输出。")
         check(not args.binding or args.cmd=="dispatch","只有定时发送接受绑定编号。")
         check(args.cmd!="dispatch" or (args.binding and not args.json),"定时发送只使用绑定编号。")
@@ -369,14 +419,22 @@ def main():
             out=doctor()
         elif args.cmd=="preview" or args.cmd in PUBLIC or (
                 args.cmd in PERSONAL and arg.get("guest") is True) or (args.cmd not in WRITE and not (r.directory()/"zhiyun-v1.sqlite3").exists()):
-            out=execute({},args.cmd,arg,datetime.now(timezone.utc),token=args.binding)
+            out=execute({},args.cmd,arg,datetime.now(timezone.utc),token=args.binding,with_card=args.svg)
         else:
             with r.store(r.directory()) as s:
-                out=execute(s,args.cmd,arg,datetime.now(timezone.utc),confirmed=args.confirm,token=args.binding)
+                prev=s.get("rendered")
+                out=execute(s,args.cmd,arg,datetime.now(timezone.utc),confirmed=args.confirm,
+                            with_card=args.svg,token=args.binding)
+                if args.cmd in ("clear","forget-birth","pause") or (
+                        args.cmd=="save" and ("birth" in arg or arg.get("day_card") is False)):
+                    _retire(r.directory(),prev)
+                    s.pop("rendered",None)
+                if args.cmd=="dispatch" and out.get("send"):
+                    _attach(s,r.directory(),out)
         if args.html:
             print(out["html"])
         elif args.svg:
-            check("svg" in out,"仅图卡命令支持 SVG 输出。")
+            check("svg" in out,out.get("image_error","仅图卡命令支持 SVG 输出。"))
             print(out["svg"])
         else:
             print(json.dumps(out,ensure_ascii=False))

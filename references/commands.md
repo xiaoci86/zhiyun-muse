@@ -57,6 +57,14 @@ topic 取 general 综合、work 事业、money 财运、love 感情、year 流�
 - 要手点选时，运行 `pocket --html`，把标准输出完整保存成新的 **知运随身签.html** 私聊附件。文件不含档案，不自动回传结果。无附件能力或不能运行页面时直接用聊天选牌。本人粘贴「复制给 Muse」的内容时复用明确的签号及牌名方向，选了「随心」按 general，「新年」按 lot 的 year。只复制内容不会自动发送。
 - 图卡仅含文化娱乐素材，未提供外部样式、字体或脚本。若界面不支持 SVG，可在已具备渲染能力的同一环境导出 PNG 或直接用文字，禁止上传在线转换器。
 
+## 个人日签
+
+1. 已存生辰用 `today`，访客用 `preview --json` 传本次核对过的 `use.birth`，均返回文字。未提供必要生辰时给通用文字。询问依据用 `why`，访客在原请求加 `"view":"why"`，不要凭空补时辰。
+2. 本人私聊需图且有附件能力时，已存资料用 `today --svg`，访客用 `preview --json --svg` 传同一份输入，成功后将标准输出存成私有的临时 SVG 附件展示。只说「今天的运势」也默认给图。遇到隐私设置关闭、只要文字、临时西方玩法或无附件能力时用文字。不可把 SVG 源码贴进聊天。不要把示例图发作本人当日图。
+3. 如果还要补充衣柜、场合或天气，按原参数取同日的文字，保留具体单品和天气来源，避免再抄一遍整张图。跨日先核对日期。图片展示本人日主、合冲等线索，只限本人私聊。公开分享另用 `share --svg`。不能调用外部转换器或生图服务。
+4. 图片默认打开。仅这次要图可传 `{"use":{"day_card":true}}`。明确同意长期关闭后用 `save --confirm --json` 传 `{"day_card":false}`，不会关掉文字晨报。颜色与衣物开关相互独立。本人从未要求开天气时保持关闭。
+5. 定时任务只调用一次 dispatch，按[发送协议](schedule.md)读取 attachment、caption、text。不能为发图再跑一次 dispatch。
+
 ## 日常场景速查
 
 | 用户想做什么 | 子命令 | 标准输入示例 |
@@ -78,7 +86,7 @@ topic 取 general 综合、work 事业、money 财运、love 感情、year 流�
 | 确认存一句话，查看摘句 | keep --confirm / notes | 前者 `{"line":"做完眼前最小的一步。"}`，后者无输入。仅保存经本人选定的文字，最近 50 条。 |
 | 忘记生辰，清空所有资料 | forget-birth --confirm / clear --confirm | 无输入。按 SKILL.md 分别核实授权，清空前先处理宿主任务。 |
 
-选项 mode 为 east、west、both。draw 为 auto、manual。tone 为 natural、gentle、direct、light。focus 可空，或 work、people、spending。布尔开关 short、moon、color、reversals、outfit、weather、history 控制短版、月相、配色、逆位、搭配、联网和近两日的主题参考。outfit、color 和 reversals 默认开。西方模式仅按本人本次明确要求，不能用旧档 mode 触发。items、avoid 为本人给出的单品或排除项数组。更改抽法只影响未建立的牌序。访客若宿主无法保留 session，明确提醒不能在下次会话恢复，不假称同一张。
+选项 mode 为 east、west、both。draw 为 auto、manual。tone 为 natural、gentle、direct、light。focus 可空，或 work、people、spending。布尔开关 short、moon、color、reversals、outfit、weather、history 控制短版、月相、配色、逆位、搭配、联网和近两日的主题参考。outfit、color、day_card 和 reversals 默认开。day_card 控制个人日签图。西方模式仅按本人本次明确要求，不能用旧档 mode 触发。items、avoid 为本人给出的单品或排除项数组。更改抽法只影响未建立的牌序。访客若宿主无法保留 session，明确提醒不能在下次会话恢复，不假称同一张。
 
 ## 本次、指定日期与长期
 

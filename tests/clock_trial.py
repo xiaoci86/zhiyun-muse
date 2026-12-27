@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import xml.etree.ElementTree as ET
 
 TZ=timezone(timedelta(hours=8))
 
@@ -50,6 +51,18 @@ def trial(root):
             messages=[m for m in output if m.get("send")]
             assert len(messages)==1, output
             text=messages[0]["text"]
+            attachment=Path(messages[0]["attachment"])
+            assert attachment.is_file() and attachment.parent==Path(env["ZHIYUN_HOME"])
+            svg=attachment.read_text("utf8")
+            words="".join(ET.fromstring(svg).itertext())
+            for k in ("财运","事业运","感情运","宜","忌","注意","幸运色","穿搭","庚金日主"):
+                assert k in words and k in text
+            assert all(k not in words for k in ("杭州","橙色围巾","1990","14:30"))
+            assert "橙色围巾" in messages[0]["caption"]
+            manual=subprocess.run(command+["today","--svg"],cwd=folder,env=env,capture_output=True,
+                                  encoding="utf8",timeout=35,check=True)
+            assert manual.stdout.strip()==svg
+            log.update(attachment="SVG",bytes=attachment.stat().st_size,consistent=True)
             with inbox.open("x",encoding="utf-8") as fp:
                 fp.write(text)
             assert all(k in inbox.read_text(encoding="utf-8") for k in
@@ -65,6 +78,7 @@ def trial(root):
             queue.cancel(event)
             run("pause",flags=["--confirm"])
             assert not run("show")["local_binding"] and not delivery(None)["send"]
+            assert not attachment.exists()
             run("clear",flags=["--confirm"])
             assert not run("show")["saved"]
             log["remaining"]=len(queue.queue)

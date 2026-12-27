@@ -9,7 +9,7 @@ import sqlite3
 import east
 
 DEFAULT = dict(tz="Asia/Shanghai",mode="east",draw="auto",reversals=True,tone="natural",
-               focus="",short=False,moon=False,color=True,outfit=True,scene="",city="",
+               focus="",short=False,day_card=True,moon=False,color=True,outfit=True,scene="",city="",
                weather=False,items=[],avoid=[],history=False,birth=None,nickname="",coords=None,direction="")
 CHOICES = dict(direction=("","forward","backward"),mode=("east","west","both"), draw=("auto","manual"),
                tone=("natural","direct","gentle","light"),focus=("","work","people","spending"))

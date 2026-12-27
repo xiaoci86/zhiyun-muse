@@ -3,6 +3,8 @@ import east
 import life
 import west
 import reading
+import oracle
+import palette
 
 # 黄历原词和生活联想分开，未提供情境时不编造会面或工作。
 LENSES = {
@@ -49,88 +51,68 @@ def lens(day, data, shift=0):
         return key, LENSES[key]
     return "", BASIC[(day.toordinal() + shift) % len(BASIC)]
 
-# 色名沿用本命日干配色，随流日轮换具体搭法。只管没给衣柜、场合和天气时的备选。
-_PAIRS = (
-    ("衬衫配直筒裤", "衬衫敞开穿，里面加件打底"),
-    ("针织背心叠穿衬衫", "针织上衣配长裤"),
-    ("素色上衣配牛仔裤", "简洁内搭配开衫"),
-    ("宽松衬衫配利落的下装", "短外套配直筒裤"),
-    ("简洁上衣配休闲裤", "同色系上下装"),
-    ("开衫配直筒长裤", "衬衫内搭素色上衣"),
-)
-_ACCENT = ("领口", "包带", "鞋袜", "配饰", "袖口")
-
-
-def _personal_outfit(day, personal, prefs, color, forecast, alt):
-    """优先采用实际条件。不取天气、不读用户存档，也不把示例单品说成已有衣物。"""
-    items, scene = prefs["items"], prefs["scene"]
-    avoid = [x.strip() for x in prefs["avoid"] if x.strip()]
-    if items or scene or forecast:
-        return life.outfit(items, forecast, scene, color, alt, avoid)
-    offset = "木火土金水".index(personal["element"])
-    k = (day.toordinal() + offset) % len(_PAIRS)
-    options = (_PAIRS[k][int(alt)], _PAIRS[k][int(not alt)])
-    outfit = next((line for line in options if not life._blocked(line, avoid)), "")
-    if not outfit:
-        return life.outfit([], None, "", color, alt, avoid)
-    line = "如果手边有，试试" + outfit + "。"
-    if color:
-        spot = _ACCENT[(day.toordinal() + offset + int(alt)) % len(_ACCENT)]
-        detail = f"{spot}可以用一点{color}点缀。"
-        if not life._blocked(detail, avoid):
-            line += detail
-    return line
-
-
-def _morning(instant, prefs, cal, view, attire, footer):
+def _morning(instant, prefs, cal, view, style, footer, with_card):
     day = instant.date()
     personal = cal["personal"]
     scene, focus = prefs["scene"], prefs["focus"]
-    reading_day = reading.east_day(cal, focus)
-    theme = reading_day["theme"]
-    out = {"topic":theme, "day":str(day), "pending":False, "card":None, "source":None}
-    scene_hint = next(((a,b) for terms,a,b in SCENES if any(t in scene for t in terms)), None)
+    fortune = oracle.read(cal)
+    out = {"topic":fortune["title"], "day":str(day), "pending":False, "card":None, "source":None}
     if view == "why":
-        lines = [
-            f"{day} · {prefs['tz']}　{cal['ganzhi']}日",
-            personal["pillars"], personal["note"], reading_day["reason"],
-            "十神与合冲是传统术语，只借来联想生活，不据此判断吉凶。",
-        ]
-        if scene_hint or focus:
-            lines.append("具体例子优先采用你给的场合和关注点。")
-        if prefs["outfit"] and prefs["color"]:
-            lines.append(f"配色参考本命日干所属的{personal['element']}，衣柜、排除项和天气优先。")
-        lines.extend([f"通用黄历 · {cal['lunar']}", "宜　"+"、".join(cal["yi"]),
-                      "忌　"+"、".join(cal["ji"]), cal["note"]])
-        out["text"] = "\n".join(lines)
+        lines = [f"{day} · {prefs['tz']}　{cal['ganzhi']}日", personal["pillars"],
+                 personal["note"], fortune["why"], style["why"],
+                 f"通用黄历 · {cal['lunar']}", "宜　"+"、".join(cal["yi"]),
+                 "忌　"+"、".join(cal["ji"]), cal["note"]]
+        out["text"] = "\n".join(x for x in lines if x)
         return out
-
     term = " · "+cal["term"] if cal["term"] else ""
-    head = f"{day.month}月{day.day}日 · {cal['ganzhi']}日{term} · {reading_day['master']}日主"
-    action, caution = reading_day["action"], reading_day["caution"]
+    lines = [f"{day.month}月{day.day}日 · {cal['ganzhi']}日{term} · 今日运势",
+             fortune["title"]+"   "+fortune["lead"]]
+    short = prefs["short"] or prefs["tone"]=="direct"
+    for title, key in [("财运","money"),("事业运","work"),("感情运","love")]:
+        phrase = fortune[key]
+        lines.append(title+" · "+(phrase.split("，",1)[-1] if short else phrase))
+    lines.extend([f"宜 {fortune['yi']}　忌 {fortune['ji']}", "注意 · "+fortune["caution"]])
+    scene_hint = next(((a,b) for terms,a,b in SCENES if any(t in scene for t in terms)), None)
+    extras = []
+    if focus:
+        label = {"work":"事业", "people":"人际", "spending":"收支"}[focus]
+        extras.append(label+"提醒 · "+reading.east_day(cal, focus)["action"])
     if scene_hint:
-        if focus:
-            caution = scene_hint[1]
-        else:
-            action = scene_hint[0]
-    if prefs["short"] or prefs["tone"]=="direct":
-        lines = [head, f"{theme} · {action}", "注意 · "+caution]
-    else:
+        extras.append(scene_hint[1] if focus else scene_hint[0])
+    if not short:
         if prefs["tone"]=="gentle":
-            action += "按自己的节奏来就好。"
+            extras.append("愿你按自己的节奏，把这一天过得舒展。")
         elif prefs["tone"]=="light":
-            action += "今天试一次就算数。"
-        label = {"work":"事业", "people":"人际", "spending":"收支"}.get(focus, "今日运势")
-        lines = [head, f"{label} · {theme}", action, "注意 · "+caution]
-    if attire:
-        lines.append("穿搭 · "+attire)
+            extras.append("今天挑一句合心意的，试试看。")
+    lines.extend(extras)
+    if style["color"]:
+        lines.append("幸运色 · "+style["color"]+("　点缀 · "+style["accent"] if style["accent"] else ""))
+    if style["outfit"]:
+        lines.append("穿搭 · "+style["outfit"])
     if footer:
         lines.append(footer)
+    lines.append("民俗参考")
     out["text"] = "\n".join(lines)
+    if with_card and prefs["day_card"]:
+        # 附件失败仍可用完整文字。渲染过程不接触生辰输入及私有衣物原文。
+        try:
+            import dayprint
+            out["svg"] = dayprint.svg(day, {"lunar":cal["lunar"], "ganzhi":cal["ganzhi"],
+                                           "term":cal["term"]}, fortune,
+                                      {k:v for k,v in style.items() if k!="outfit"})
+        except (ImportError, OSError, KeyError, ValueError, TypeError, IndexError, AttributeError):
+            out["image_error"] = "个人日签暂时无法绘制，请用本次文字。"
+        else:
+            if prefs["items"] or scene or footer:
+                if style["outfit"]:
+                    extras.append("穿搭 · "+style["outfit"])
+            if footer:
+                extras.append(footer)
+            out["caption"] = "\n".join(extras)
     return out
 
 
-def pack(instant, prefs, hand, forecast=None, alt=False, view="today", shift=0):
+def pack(instant, prefs, hand, forecast=None, alt=False, view="today", shift=0, *, with_card=False):
     day = instant.date()
     mode, scene, focus = prefs["mode"], prefs["scene"], prefs["focus"]
     eastern = mode in ("east","both")
@@ -145,8 +127,9 @@ def pack(instant, prefs, hand, forecast=None, alt=False, view="today", shift=0):
         color = ""
     attire = ""
     first_person = mode=="east" and personal is not None
-    if first_person and prefs["outfit"] and view=="today":
-        attire = _personal_outfit(day, personal, prefs, color, forecast, alt)
+    if first_person:
+        style = palette.match(day, cal, prefs | {"outfit":True} if view=="outfit" else prefs, forecast, alt)
+        attire = style["outfit"]
     elif view == "outfit" or prefs["outfit"]:
         attire = life.outfit(prefs["items"], forecast, scene, color, alt, prefs["avoid"])
     footer = ""
@@ -157,7 +140,7 @@ def pack(instant, prefs, hand, forecast=None, alt=False, view="today", shift=0):
     if view == "outfit":
         return {"text":"\n".join(v for v in (attire, footer) if v)}
     if first_person:
-        return _morning(instant, prefs, cal, view, attire, footer)
+        return _morning(instant, prefs, cal, view, style, footer, with_card)
     card = west.interpret(hand["card"]) if western and hand.get("card") else None
     pending = western and not card
     key, (theme, action, extra) = lens(day, cal, shift)

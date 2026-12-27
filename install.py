@@ -16,7 +16,7 @@ from zipfile import ZipFile, ZIP_DEFLATED
 ROOT = Path(__file__).resolve().parent
 BASE = {"SKILL.md", "README.md", "LICENSE", "VERSION", "install.py"}
 SCRIPTS = {"east.py", "west.py", "routine.py", "life.py", "poster.py",
-           "report.py", "zhiyun.py", "tarot.json", "guide.py", "panel.py",
+           "report.py", "oracle.py", "palette.py", "scenery.py", "dayprint.py", "zhiyun.py", "tarot.json", "guide.py", "panel.py",
            "orient.py", "astro.py", "pocket.py", "reading.py", "romance.py", "cycles.py", "natal.py"}
 VENDOR = {"LICENSE", "NOTICE.md", "tzdata-LICENSE", "tzdata-LICENSE_APACHE", "zones.json", "cities.json"}
 
