@@ -1,0 +1,295 @@
+"""知运。标准输入只收 JSON，面向本人的私聊环境。"""
+import argparse
+import json
+from datetime import date,datetime,timedelta,timezone
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import sys
+import tempfile
+
+import east
+import life
+import poster
+import report
+import routine as r
+from routine import check
+import west
+
+VERSION=Path(__file__).resolve().parents[1].joinpath("VERSION").read_text(encoding="utf-8").strip()
+WRITE={"save","trip","bind","pause","skip","forget-birth","clear","keep"}
+READ={"today","why","outfit","moon","share","preview"}
+
+def weather(state, p, local, persistent):
+    if not p["weather"]:
+        return None
+    city,day=p["city"],local.date()
+    cache=state.get("forecast",{})
+    if cache.get("city")==city and cache.get("day")==str(day) and 0<=local.timestamp()-cache["utc"]<10800:
+        return cache["data"]
+    try:
+        f=life.weather(city,day,p["tz"])
+    except (ValueError,OSError,TimeoutError):
+        f=None
+    if f and f.get("date")==str(day):
+        if persistent:
+            state["forecast"]={"city":city,"day":str(day),"utc":local.timestamp(),"data":f}
+        return f
+    return None
+
+def hand_for(hand, p, arg):
+    choice=arg.get("pick")
+    given=arg.get("physical")
+    check(choice is None or given is None,"手选和录入实体牌请二选一。")
+    if hand.get("card"):
+        if given or choice:
+            raise ValueError("今天的牌已揭开，可用另问功能，不会换掉日牌。")
+        return
+    if given is not None:
+        check(isinstance(given,list) and len(given)==2,"请提供实体牌名及方向。")
+        hand.pop("options",None)
+        hand.update(card=west.token_for(*given),source="本人录入")
+    elif hand.get("options") or p["draw"]=="manual":
+        if not hand.get("options"):
+            hand["options"]=west.draw(3,p["reversals"])
+        if choice is not None:
+            check(type(choice)==int and choice in (1,2,3),"选左、中、右，或输入 1、2、3。")
+            hand.update(card=hand.pop("options")[choice-1],source="本人选牌")
+    else:
+        check(choice is None,"先选择手抽，再从左、中、右选一张。")
+        hand.update(card=west.draw(1,p["reversals"])[0],source="代抽")
+
+def overview(s,now):
+    p=s.get("prefs",{})
+    job=s.get("job")
+    return dict(version=VERSION,saved=sorted(p.keys()),notes=len(s.get("notes",[])),
+                temporary=sorted(s.get("trips",{})), daily=s.get("daily",{}).get("date"),
+                generated=sorted(s.get("issued",{})),local_binding=job,
+                next=r.next_due(now,job,s) if job else None,
+                message="仅显示本机状态。定时任务、聊天送达和设备提醒需分别核对。")
+
+def execute(s,cmd,arg,now,*,confirmed=False,token=None):
+    check(cmd in READ|WRITE|{"show","plan","ask","chart","dispatch","notes"},"无法识别此操作。")
+    check(isinstance(arg,dict),"参数请使用 JSON 对象。")
+    if cmd in WRITE:
+        check(confirmed,"请先取得本人对这项操作的明确同意。")
+    guest=cmd=="preview" or "prefs" not in s
+    if cmd=="clear":
+        check(not s.get("job"),"请先取消并核对宿主任务，再解除本机绑定。")
+        s.clear()
+        return {"message":"知运档案已清空。未删除宿主记录、聊天或导出文件。"}
+    if cmd=="pause":
+        s.pop("job",None)
+        return {"message":"本机已停止生成主动晨报。请另核对宿主任务已取消。"}
+    if cmd=="forget-birth":
+        if "prefs" in s:
+            s["prefs"].pop("birth",None)
+        return {"message":"知运未保留生辰或命盘。已保存的摘句及聊天记录请单独检查。"}
+    if cmd=="save":
+        check("scene" not in arg,"场合请只用于当次或指定日期。")
+        old=s.get("prefs",{})
+        patch=arg.copy()
+        if patch.get("city",old.get("city",""))!=old.get("city","") and "weather" not in patch:
+            patch["weather"]=False
+        if "weather" in patch or "city" in patch:
+            s.pop("forecast",None)
+        p=r.prefs(old,patch)
+        check(not s.get("job") or p["tz"]==s["job"]["tz"],"请先停用原时区的定时绑定，再切换时区。")
+        if not p["history"]:
+            s.pop("topics",None)
+        if patch.get("weather") is False:
+            for data in s.get("trips",{}).values():
+                data["weather"]=False
+        s["prefs"]=old|patch
+        if p.get("birth") is None:
+            s["prefs"].pop("birth",None)
+        if "tz" in patch and "tz" in old and p["tz"]!=old["tz"]:
+            s.pop("forecast",None)
+        return overview(s,now)
+    raw=arg.get("use",{})
+    check(isinstance(raw,dict),"请用 use 传递本次设置。")
+    if not guest:
+        check("tz" not in raw,"临时换天气地点用 city。更换报时时区需要单独确认。")
+        check("history" not in raw,"保留近期主题需要单独确认保存。")
+    base=r.prefs(s.get("prefs",{}),raw)
+    local=now.astimezone(east.get_zone(base["tz"]))
+    day=local.date()
+    d=str(day)
+    r.clean(s,day)
+    if cmd=="show":
+        out=overview(s,now)
+        if arg.get("details") is True:
+            out["prefs"]=s.get("prefs",{})
+        return out
+    if cmd=="notes":
+        return {"notes":s.get("notes",[])}
+    if cmd=="keep":
+        line=arg.get("line")
+        check(r.words(line,100) and line.strip(),"只保存本人选定的短句，限 100 字。")
+        notes=s.setdefault("notes",[])
+        if not notes or notes[-1]!=[d,line]:
+            notes.append([d,line])
+        s["notes"]=notes[-50:]
+        return {"message":"短句已保存，仅留最近 50 条。"}
+    if cmd=="chart":
+        check(base["birth"] is not None,"请先选择只用本次或确认已保存的生辰。")
+        return east.reading(day,base["birth"])["personal"]
+    if cmd=="ask":
+        x=arg.get("physical")
+        if x is not None:
+            check(isinstance(x,list) and len(x)==2,"需要牌名和方向。")
+            key=west.token_for(*x)
+        else:
+            key=west.draw(1,base["reversals"])[0]
+        return {"separate":True,"card":key,"reading":west.interpret(key)}
+    if cmd=="trip":
+        when=date.fromisoformat(arg.get("date",""))
+        check(day<=when<=day+timedelta(days=365),"临时情境请选择今天起一年内的日期。")
+        check(not guest and not set(raw)-r.TRANSIENT,"需有已授权偏好。临时安排不能更改生辰、抽牌方式和时区。")
+        if "city" in raw and "weather" not in raw:
+            raw["weather"]=False
+        if raw:
+            trips=s.setdefault("trips",{})
+            previous=trips.get(str(when),{})
+            updated=previous|raw
+            if "avoid" in raw:
+                updated["avoid"]=list(dict.fromkeys(previous.get("avoid",[])+raw["avoid"]))
+            r.prefs(s["prefs"],updated)
+            trips[str(when)]=updated
+        else:
+            s.get("trips",{}).pop(str(when),None)
+        s.pop("forecast",None)
+        return {"date":str(when),"fields":sorted(raw)}
+    if cmd in ("plan","bind"):
+        check(not guest and {"mode","tz"}<=s["prefs"].keys(),"请先确认保存模式与报时时区。")
+        binding=arg.get("binding")
+        settings=r.plan({k:v for k,v in arg.items() if k!="binding"},base["tz"])
+        next_time=r.next_due(now,settings,s)
+        if cmd=="plan":
+            existing=s.get("job")
+            return {"planned":settings,"next":next_time,"binding":existing["binding"] if existing else secrets.token_hex(8),
+                    "existing":existing,"message":"这是预览。尚未创建或修改宿主任务。"}
+        check(isinstance(binding,str) and re.fullmatch("[0-9a-f]{16}",binding),"请传回预览中的任务标识。")
+        check(not s.get("job") or s["job"]["binding"]==binding,"已有一个绑定。请核对原任务，不要新建第二个。")
+        s["job"]=settings|{"binding":binding}
+        return overview(s,now)
+    if cmd=="skip":
+        check(s.get("job"),"目前无已绑定任务。")
+        when=date.fromisoformat(arg.get("date",""))
+        check(day<=when<=day+timedelta(days=365),"请指定一年内的日期。")
+        s.setdefault("skips",{})[str(when)]=True
+        return overview(s,now)
+    if cmd=="dispatch":
+        check(not arg,"定时任务只传绑定编号。")
+        reason=r.gate(local,s,token)
+        if reason:
+            return {"send":False,"reason":reason}
+    temp=s.get("trips",{}).get(d,{})
+    patch=temp|raw
+    if "avoid" in patch:
+        patch["avoid"]=list(dict.fromkeys(s.get("prefs",{}).get("avoid",[])+temp.get("avoid",[])+raw.get("avoid",[])))
+    if "city" in raw and "weather" not in raw:
+        patch["weather"]=False
+    p=r.prefs(s.get("prefs",{}),patch)
+    view=arg.get("view","today") if cmd=="preview" else "today" if cmd=="dispatch" else cmd
+    check(view in ("today","why","share","moon","outfit"),"无法识别的查看方式。")
+    daily=s.get("daily",{"date":d})
+    if guest and arg.get("session"):
+        carry=arg["session"]
+        check(isinstance(carry,dict) and carry.get("date")==d,"请使用当天的访客牌。")
+        daily={"date":d}
+        if "card" in carry:
+            west.interpret(carry["card"])
+            daily.update(card=carry["card"],source="本次会话")
+        elif "options" in carry:
+            opts=carry["options"]
+            check(isinstance(opts,list) and len(opts)==3 and len({west.interpret(k)["name"] for k in opts})==3,"请重试选牌。")
+            daily["options"]=opts
+    if view=="share":
+        fields=report.public_fields(local,p,daily)
+        return {"svg":poster.svg(*fields,d if arg.get("date") is True else ""),"quote":fields[1]}
+    if view=="today" and p["mode"]!="east":
+        hand_for(daily,p,arg)
+        if not guest:
+            s["daily"]=daily
+    want_weather=p["weather"] and (view=="outfit" or (view=="today" and p["outfit"]))
+    if view=="today" and p["short"] and p["mode"]!="east" and not daily.get("card"):
+        want_weather=False
+    cacheable=not guest and "city" not in raw and "weather" not in raw
+    forecast=weather(s,p,local,cacheable) if want_weather else None
+    shift=daily.get("shift",0)
+    if p["history"] and p["mode"]!="west" and view=="today" and "shift" not in daily:
+        past=set(t for k,t in s.get("topics",{}).items() if k!=d)
+        cal=east.reading(day)
+        shift=next((i for i in range(3) if report.lens(day,cal,i)[1][0] not in past),0)
+        if not guest:
+            daily["shift"]=shift
+            s["daily"]=daily
+    out=report.pack(local,p,daily,forecast, bool(arg.get("alt")),view,shift)
+    if want_weather and not forecast:
+        out["text"]+="\n本次没查到可靠天气，搭配未用预报。"
+    if not guest and p["history"] and out.get("topic") and view=="today":
+        s.setdefault("topics",{})[d]=out["topic"]
+    if cmd=="dispatch":
+        s.setdefault("issued",{})[d]=local.isoformat(timespec="seconds")
+        return {"send":True,"text":out["text"],"generated_at":s["issued"][d]}
+    if guest and ("card" in daily or "options" in daily):
+        out["session"]=daily
+    return out
+
+def doctor():
+    with tempfile.TemporaryDirectory(prefix="zhiyun-check-") as td:
+        root=Path(td)
+        t=datetime(2026,6,1,0,0,tzinfo=timezone.utc)
+        with r.store(root) as s:
+            execute(s,"save",{"mode":"both","tz":"Asia/Shanghai","items":["橙色围巾"],"outfit":True},t,confirmed=True)
+            q=execute(s,"today",{},t)
+        with r.store(root) as s:
+            q2=execute(s,"today",{},t)
+            check(q2["card"]==q["card"] and "橙色围巾" in q["text"],"重读失败。")
+            check("橙色围巾" not in execute(s,"share",{},t)["svg"],"卡片过滤失败。")
+            check(len(west._deck())==78 and west.moon(t)["name"],"牌数/月相异常。")
+            check(east.reading(date(2024,2,10))["lunar"].endswith("正月初一"),"历法检查失败。")
+    return {"ok":True,"version":VERSION,"checks":["临时档案写入重读","农历","78 张牌双向","同日同牌","月相","穿搭","分享过滤"],
+            "not_checked":["宿主持久目录","天气联网","Muse 定时和通知"]}
+
+def main():
+    for stream in (sys.stdin,sys.stdout,sys.stderr):
+        if hasattr(stream,"reconfigure"):
+            stream.reconfigure(encoding="utf-8")
+    parser=argparse.ArgumentParser(description="知运 · 中文日签")
+    parser.add_argument("cmd",choices=sorted(READ|WRITE|{"show","notes","plan","dispatch","doctor","ask","chart"}))
+    parser.add_argument("--json",action="store_true",help="从标准输入读取一个 JSON 对象")
+    parser.add_argument("--confirm",action="store_true")
+    parser.add_argument("--binding")
+    parser.add_argument("--svg",action="store_true",help="仅输出 SVG 源文")
+    args=parser.parse_args()
+    try:
+        arg=json.loads(sys.stdin.read(32769)) if args.json else {}
+        check(isinstance(arg,dict),"参数应为 JSON 对象。")
+        check(not args.svg or args.cmd=="share" or (args.cmd=="preview" and arg.get("view")=="share"),
+              "只有分享卡支持 SVG 输出。")
+        check(not args.binding or args.cmd=="dispatch","只有定时发送接受绑定编号。")
+        check(args.cmd!="dispatch" or (args.binding and not args.json),"定时发送只使用绑定编号。")
+        check(args.cmd not in WRITE or args.confirm,"请取得本人的明确同意。")
+        if args.cmd=="doctor":
+            out=doctor()
+        elif args.cmd=="preview" or (args.cmd not in WRITE and not (r.directory()/"zhiyun-v1.sqlite3").exists()):
+            out=execute({},args.cmd,arg,datetime.now(timezone.utc),token=args.binding)
+        else:
+            with r.store(r.directory()) as s:
+                out=execute(s,args.cmd,arg,datetime.now(timezone.utc),confirmed=args.confirm,token=args.binding)
+        if args.svg:
+            check("svg" in out,"只有分享卡支持 SVG 输出。")
+            print(out["svg"])
+        else:
+            print(json.dumps(out,ensure_ascii=False))
+        return 0
+    except (ValueError,TypeError,KeyError,AttributeError,OverflowError,IndexError,OSError,sqlite3.Error) as exc:
+        message=str(exc) if isinstance(exc,ValueError) and not isinstance(exc,json.JSONDecodeError) and any('\u4e00'<=ch<='\u9fff' for ch in str(exc)) else "请核对输入格式、安装文件及私人目录的读写权限。"
+        print(json.dumps({"error":message,"send":False},ensure_ascii=False))
+        return 1
+
+if __name__=="__main__":
+    sys.exit(main())
