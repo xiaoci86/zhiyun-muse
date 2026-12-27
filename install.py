@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent
 BASE = {"SKILL.md", "README.md", "LICENSE", "VERSION", "install.py"}
 SCRIPTS = {"east.py", "west.py", "routine.py", "life.py", "poster.py",
            "report.py", "zhiyun.py", "tarot.json", "guide.py", "panel.py",
-           "orient.py", "astro.py", "pocket.py", "reading.py", "romance.py"}
+           "orient.py", "astro.py", "pocket.py", "reading.py", "romance.py", "cycles.py", "natal.py"}
 VENDOR = {"LICENSE", "NOTICE.md", "tzdata-LICENSE", "tzdata-LICENSE_APACHE", "zones.json", "cities.json"}
 
 
@@ -217,7 +217,7 @@ def install(target, confirm=False, upgrade=False):
                 pass
             if os.path.lexists(saved):
                 print("旧目录另行保留在", saved)
-    print("知运已安装。未配置定时任务，请在 Muse 中另行确认。")
+    print("知运已安装。本次没有创建或改动定时任务。")
 
 
 def main():

@@ -13,35 +13,17 @@ TOPICS = {"general":"初识自己", "work":"事业", "money":"财运", "love":"�
 MODES = {"east":"东玄", "west":"西玄", "both":"东西合看"}
 FOCUS = {"work":"work", "love":"people", "money":"spending", "general":"action"}
 POSITIONS = ("现状","阻力","下一步")
-START = """知运  ·  今天想从哪边看？
-
-1  东玄　八字五行、求一支签
-2  西玄　星座星盘、抽塔罗
-3  东西合看　对照两边的解读
-
-回数字，或直接说「我想求支事业签」。"""
-ASK = {
-    "east":"想排八字，还是先求一支签？",
-    "west":"想看出生星盘，还是先抽塔罗？",
-    "both":"想看两边怎么解读你，还是先看今天的综合日签？",
-}
-
 def welcome(arg):
-    n=arg.get("choice")
-    if n is None:
-        return {"text":START, "next":"choose"}
-    check(type(n) is int and 1<=n<=3,"可选 1 东玄、2 西玄、3 东西合看。")
-    mode=tuple(MODES)[n-1]
-    text=ASK[mode]+"\n\n想看个人盘，告诉我生日（公历或农历）、出生城市和大致几点。时间可以说「不知道」，昵称随意。这次先不保存。"
-    text+="\n只想"+{"east":"求签","west":"抽牌","both":"看日签"}[mode]+"，直接说就好，不用填资料。"
-    return {"mode":mode,"text":text,"next":"intent"}
+    """旧版首次选择参数不再打开支线。"""
+    import natal
+    return {"mode":"east","text":natal.INTRO,"next":"birth"}
 
 def menu(p):
-    mode=p["mode"]
-    first={"east":"排八字  ·  求一签", "west":"看星盘  ·  抽塔罗", "both":"东西合看  ·  求签  ·  抽塔罗"}[mode]
     name=p["nickname"]+"，" if p["nickname"] else ""
-    return {"mode":mode,"text":name+"今天想问哪件事？\n\n"+first+
-            "\n看事业、财运、感情或流年\n看今日运势、注意事项和穿搭\n\n可以随时说「换流派」或「设置晨报」。"}
+    start="我的八字" if p["birth"] else "排八字"
+    return {"mode":"east","text":name+"想看什么？\n\n1  "+start+"　　2  今日运势与穿搭\n"
+            "3  问一件事　4  大运与流年\n5  求一支签　6  晨报与资料\n\n"
+            "更多玩法\n7  西方星盘　8  塔罗牌　9  东西合看\n\n回复编号，或直接说你想问的事。"}
 
 @lru_cache(maxsize=1)
 def _cities():
@@ -53,7 +35,7 @@ def locate(name):
     record=_cities().get(key)
     if record:
         return {"found":True,"tz":record[2],"text":f"{key} · {record[2]}。请确认记录的出生时间采用这个时区。"}
-    return {"found":False,"text":"离线表未匹配。确认出生时区后仍可看盘，缺少城市坐标时略过上升星座。"}
+    return {"found":False,"text":"离线表未匹配。请确认出生时当地记录用的时区。"}
 
 def topic_of(arg):
     topic=arg.get("topic","general")
@@ -82,11 +64,10 @@ def compare(a,b,topic):
             f"{b['sun']}是{group}象，另一个角度是{W_HINT[group]}。"+COMBINE[topic])
 
 def profile(p,arg,day):
-    import astro
     import orient
     mode=p["mode"]
     topic=topic_of(arg)
-    check(p["birth"] is not None, "想看个人盘，请提供出生日期、历法和出生城市或时区。抽签或塔罗可直接开始。")
+    check(p["birth"] is not None, "想看个人盘，请提供出生日期、历法和出生城市或时区。生时不详也可以先看。")
     birth=p["birth"]
     year=arg.get("year", day.year if topic=="year" else None)
     check(year is None or (type(year) is int and 1900<=year<=2100), "年份请用 1900 到 2100 之间的整数。")
@@ -98,8 +79,13 @@ def profile(p,arg,day):
     result={"mode":mode, "topic":topic, "year":year}
     if mode!="west":
         result["east"]=a=orient.reading(birth,topic=topic,year=year)
+        if mode=="east" and topic=="general" and not year:
+            import natal
+            result["text"]=natal.first(a,p["nickname"])
+            return result
         lines.append(a["text"])
     if mode!="east":
+        import astro
         coords=p["coords"]
         city=_cities().get(birth["place"].strip().removesuffix("市"))
         if coords is None and city and city[2]==birth["tz"]:

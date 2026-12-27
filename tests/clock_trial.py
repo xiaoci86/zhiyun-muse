@@ -26,7 +26,8 @@ def trial(root):
             if proc.returncode:
                 raise RuntimeError(proc.stdout+proc.stderr)
             return json.loads(proc.stdout)
-        run("save",dict(mode="both",tz="Asia/Shanghai",outfit=True,items=["橙色围巾"]),["--confirm"])
+        birth=dict(date="1990-05-15",place="杭州",calendar="solar",tz="Asia/Shanghai",time="14:30")
+        run("save",dict(tz="Asia/Shanghai",birth=birth,items=["橙色围巾"]),["--confirm"])
         due=(datetime.now(TZ)+timedelta(seconds=78)).replace(second=0,microsecond=0)
         config={"at":due.strftime("%H:%M"),"frequency":"daily"}
         plan=run("plan",config)
@@ -35,7 +36,7 @@ def trial(root):
         run("bind",dict(config,binding=token),["--confirm"])
         inbox=Path(folder)/"inbox"
         task=["dispatch","--binding",token]
-        assert "橙色围巾" not in " ".join(task)
+        assert all(v not in " ".join(task) for v in ("橙色围巾","1990-05-15","杭州"))
         queue=sched.scheduler(time.time,time.sleep)
         log={"scope":"本机时钟触发、独立进程、临时收件箱。未连接 Muse。","configured":stamp(),"due":due.isoformat(),"frequency":"daily","task":"dispatch --binding <id>"}
         print(json.dumps(log,ensure_ascii=False),flush=True)
@@ -51,7 +52,9 @@ def trial(root):
             text=messages[0]["text"]
             with inbox.open("x",encoding="utf-8") as fp:
                 fp.write(text)
-            assert "橙色围巾" in inbox.read_text(encoding="utf-8")
+            assert all(k in inbox.read_text(encoding="utf-8") for k in
+                       ("橙色围巾","庚金日主","注意","穿搭","今日运势")), text
+            assert not any(k in text for k in ("塔罗","正位","逆位","个人日","出生","杭州","1990")),text
             log.update(received=stamp(),messages=1,duplicates_suppressed=1,text=text)
             assert run("today")["text"]==text
             assert not delivery(None)["send"]

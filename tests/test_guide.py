@@ -30,11 +30,11 @@ class Flow(TestCase):
 
     @patch("west.draw",side_effect=AssertionError("不应自动抽牌"))
     def test_welcome_does_not_draw(self,_):
-        self.assertEqual(self.go("welcome")["next"],"choose")
-        for i,mode in enumerate(("east","west","both"),1):
-            self.assertEqual(self.go("welcome",choice=i)["mode"],mode)
-        with self.assertRaises(ValueError):
-            self.go("welcome",choice=True)
+        w=self.go("welcome")
+        self.assertEqual(w["next"],"birth")
+        self.assertEqual(w["mode"],"east")
+        self.assertNotRegex(w["text"],"塔罗|西玄|合看|选流派")
+        self.assertIn("出生",w["text"])
         self.assertFalse(self.s)
 
     def test_guest_reading_and_annual(self):
@@ -58,7 +58,7 @@ class Flow(TestCase):
         self.assertTrue(self.go("locate",place="杭州市")["found"])
         self.assertFalse(self.go("locate",place="火星")["found"])
         for b in (dict(B,time=""),dict(B,place="未收录城市"),dict(B,tz="Europe/London")):
-            p=self.go("profile",use={"birth":b})
+            p=self.go("profile",use={"birth":b,"mode":"west"})
             self.assertFalse(p["west"]["ascendant"])
         self.assertNotIn("时柱",self.go("profile",use={"birth":dict(B,time="")})["east"]["pillars"])
 
@@ -67,12 +67,12 @@ class Flow(TestCase):
         self.assertIn("虚构访客",self.go("menu")["text"])
         self.assertNotIn("虚构访客",self.go("profile",guest=True,use={"birth":B})["text"])
         self.assertNotIn("虚构访客",self.go("preview")["text"])
-        self.assertIn("个人日",self.go("today")["text"])
+        self.assertIn("个人日",self.go("today",use={"mode":"both"})["text"])
         for card in (self.go("share")["svg"],self.go("picture")["svg"]):
             self.assertNotRegex(card,r"虚构访客|杭州|1990|30\.27")
         self.go("save",birth=dict(B,place="未收录"))
         self.assertNotIn("coords",self.s["prefs"])
-        self.assertFalse(self.go("profile")["west"]["ascendant"])
+        self.assertFalse(self.go("profile",use={"mode":"west"})["west"]["ascendant"])
         self.go("save",coords=[30.27,120.15])
         self.go("forget-birth")
         self.assertNotRegex(json.dumps(self.s),r"coords|1990|30\.27")
@@ -89,7 +89,8 @@ class Flow(TestCase):
 
     def test_separate_selection_replay(self):
         self.go("save",**A)
-        key=self.go("today")["card"]
+        key=self.go("today",use={"mode":"west"})["card"]
+        self.assertIsNotNone(key)
         s=self.go("spread",count=3,topic="love")
         self.assertTrue(s["pending"])
         self.assertNotIn("正位",s["text"])
@@ -104,7 +105,7 @@ class Flow(TestCase):
             self.assertEqual(a,self.go("spread",**q))
             self.assertEqual([west.interpret(session["options"][i-1])["name"] for i in q["picks"]],
                              [c["name"] for c in a["cards"]])
-            self.assertEqual(key,self.go("today")["card"])
+            self.assertEqual(key,self.go("today",use={"mode":"west"})["card"])
 
     def test_topic_and_cards(self):
         raw=[["太阳","正位"],["星币侍从","正位"],["月亮","逆位"]]

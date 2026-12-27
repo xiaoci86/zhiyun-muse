@@ -29,6 +29,10 @@ class Story(TestCase):
     def go(self,cmd,arg=None,token=None):
         return zhiyun.execute(self.s,cmd,arg or {},self.tick,confirmed=True,token=token)
 
+    def tarot(self,cmd="today",arg=None):
+        arg=arg or {}
+        return self.go(cmd,arg|{"use":{"mode":"both"}|arg.get("use",{})})
+
     def bind(self,freq="daily"):
         q={"at":"07:30","frequency":freq}
         token=self.go("plan",q)["binding"]
@@ -51,28 +55,29 @@ class Story(TestCase):
         for cmd in ("why","moon","outfit","ask"):
             self.go(cmd)
         self.assertNotIn("daily",self.s)
-        self.assertEqual(self.go("today",{"physical":["节制","正位"]})["card"],"M14:U")
-        self.assertIn("本人录入",self.go("why")["text"])
+        self.assertEqual(self.tarot("today",{"physical":["节制","正位"]})["card"],"M14:U")
+        self.assertIn("本人录入",self.tarot("why")["text"])
 
     def test_choose_once(self):
         self.go("save",{"draw":"manual"})
-        self.assertTrue(self.go("today")["pending"])
+        self.assertTrue(self.tarot("today")["pending"])
         options=self.s["daily"]["options"][:]
-        self.go("today")
+        self.tarot("today")
         self.go("save",{"reversals":False,"draw":"auto"})
-        self.assertEqual(self.go("today",{"pick":1})["card"],options[0])
+        self.assertEqual(self.tarot("today",{"pick":1})["card"],options[0])
         for focus in ("work","people","spending"):
-            self.assertEqual(self.go("today",{"use":{"focus":focus,"tone":"direct"}})["card"],options[0])
+            self.assertEqual(self.tarot("today",{"use":{"focus":focus,"tone":"direct"}})["card"],options[0])
         with self.assertRaises(ValueError):
-            self.go("today",{"pick":2})
+            self.tarot("today",{"pick":2})
         self.tick+=timedelta(days=1)
-        self.assertTrue(self.go("today")["card"].endswith(":U"))
+        self.assertTrue(self.tarot("today")["card"].endswith(":U"))
 
     def test_account_free_moon_and_stable_day(self):
-        card=self.go("today")["card"]
+        card=self.tarot("today")["card"]
+        self.assertIsNotNone(card)
         self.go("ask")
-        self.go("share")
-        self.assertEqual(self.go("today")["card"],card)
+        self.tarot("share")
+        self.assertEqual(self.tarot("today")["card"],card)
         self.assertIn("近似",self.go("moon")["text"])
 
     def test_explicit_consent(self):

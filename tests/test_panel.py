@@ -28,9 +28,31 @@ class PanelTest(unittest.TestCase):
         return [node.text for node in root.iter(_NS+"text")]
 
     def test_first_visit(self):
-        text = self.snapshot("welcome")
-        for word in ("1", "东玄", "2", "西玄", "3", "东西合看", "回复 1、2 或 3"):
+        text = "".join(self.snapshot("welcome"))
+        for word in ("八字", "出生日期", "公历或农历", "闰月", "城市", "时区", "不详", "私聊"):
             self.assertIn(word, text)
+        self.assertNotRegex(panel.svg("welcome"), "西玄|星座|合看|牌阵|塔罗|选流派")
+
+    def test_chart_with_unknown_fields(self):
+        full = ["庚午", "辛巳", "庚辰", "癸未"]
+        t = self.snapshot("chart", pillars=full, element="金", nickname="小刘", date="1990-05-15")
+        for label in ["年柱", "月柱", "日柱", "时柱", "木 0", "火 2", "土 2", "金 3", "水 1"]:
+            self.assertIn(label, t)
+        self.assertIn("庚金日主", "".join(t))
+        self.assertNotRegex("".join(t), "小刘|1990")
+        t = self.snapshot("chart", pillars=["", "", "庚辰", ""], element="金")
+        self.assertEqual(t.count("—"), 6)
+        self.assertIn("2 字", "".join(t))
+        self.assertIn("土 1", t)
+        self.assertIn("金 1", t)
+        self.assertNotIn("癸", t)
+
+    def test_chart_must_be_valid(self):
+        for pillars, elem in ((["", "", "", ""], "金"), (["甲子", "", "辛卯", "甲丑"], "金"),
+                              (["甲子", "", "庚辰", ""], "木"), (["戊戌"], "土"), (None, "金"),
+                              (["<script>", "", "庚辰", ""], "金")):
+            with self.assertRaises(ValueError):
+                panel.svg("chart", dict(pillars=pillars, element=elem))
 
     def test_deck_never_exposes_candidates(self):
         for count, expected in [(1, "左中右"), (3, "123456")]:

@@ -43,7 +43,7 @@ main{max-width:500px;min-height:100svh;margin:0 auto;text-align:center;overflow:
 small,.soft{font-size:14px;color:#b3c8ce}.brand,footer{letter-spacing:.23em;font-size:12px;color:var(--gold)}.brand:before,.brand:after{content:"✦";margin:0 9px;font-size:11px}footer{padding:28px 8px calc(24px + env(safe-area-inset-bottom));font-size:12px;color:#91abb8;letter-spacing:.09em}
 button{color:inherit;font:inherit;cursor:pointer;padding:0;border:0;background:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;transition:background .25s,transform .18s,border-color .25s}button:active{transform:scale(.96)}button:focus-visible{outline:2px solid var(--gold);outline-offset:3px}
 .paths{margin:26px 0 21px;border-bottom:1px solid #aac3c434}.path{display:grid;grid-template-columns:50px 1fr 16px;gap:14px;align-items:center;text-align:left;width:100%;min-height:94px;border-top:1px solid #aac3c434}.path:hover{background:#83c8d10b}.path svg{width:47px}.path strong{display:block;font:bold 21px/1.6 var(--serif);letter-spacing:.1em}.path small{display:block;font-size:14px;letter-spacing:.02em}.path i{font-style:normal;color:var(--gold);font-size:26px;font-weight:200}
-.sub{color:#eacb94;letter-spacing:.04em;font-size:14px;min-height:42px}.toolbar{display:flex;justify-content:space-between;align-items:center;min-height:42px;border-bottom:1px solid #adc3c333;margin-bottom:18px}.toolbar span{font-family:var(--serif);font-weight:600;letter-spacing:.14em;color:#d3e1df}
+.sub{color:#eacb94;letter-spacing:.04em;font-size:14px;min-height:42px}.toolbar{display:flex;justify-content:space-between;align-items:center;min-height:42px;border-bottom:1px solid #adc3c333;margin-bottom:18px}.toolbar button{min-width:58px}.toolbar span{font-family:var(--serif);font-weight:600;letter-spacing:.14em;color:#d3e1df}
 main.compact #sky{margin-top:-1%;clip-path:inset(0 0 0 0);width:70%;margin-left:15%;mask-image:linear-gradient(to right,transparent,#000 23%,#000 77%,transparent)}
 .topics,.kinds{display:flex;justify-content:center;gap:6px;margin:18px auto}.topics button{border:1px solid #93b8c641;flex:1;border-radius:24px;padding:7px 0;font-size:14px;white-space:nowrap}button[aria-pressed=true]{color:var(--gold);background:#f7d08c13;border-color:#ddb97eaf}
 .kinds{gap:26px;margin:6px auto 19px}.kinds button{font-size:15px;min-height:37px;padding:1px 4px;background:none;border-bottom:2px solid transparent;color:#adc3d0;border-radius:0}.kinds button[aria-pressed=true]{border-bottom-color:var(--gold);color:var(--gold)}
@@ -67,7 +67,7 @@ textarea{width:100%;border-radius:9px;background:#0a1927;color:#edddbc;font:inhe
 "use strict";
 const {lots,deck,faces,back,icons}={{data}};
 const view=document.querySelector("#view"),main=document.querySelector("main");
-const names=["东玄","西玄","东西合看"],topics=["随心","事业","财运","感情","新年"];
+const names=["东玄求签","西玄塔罗","东西合看"],topics=["随心","事业","财运","感情","新年"];
 const hints=["求一支签，读一句签诗","抽一张塔罗，或摆三张牌阵","同一件事，听听签和牌怎么说"];
 let mode,theme,count,picked=[],cards=[],lotIndex=null,copyText="";
 const button=(text,act,cls="",attr="")=>'<button class="'+cls+'" data-act="'+act+'" '+attr+'>'+text+'</button>';
@@ -78,14 +78,16 @@ function show(html,compact=true){
  const h=view.querySelector("h1");if(h){h.tabIndex=-1;h.focus({preventScroll:true})}
  window.scrollTo(0,0)
 }
-function home(){
- mode=-1;theme=0;count=1;copyText="";picked=[];cards=[];lotIndex=null;
- show('<div class="brand">随 身 签</div><h1>心里有件事，想问一问？</h1><p class="soft">先想好问题，选一种方式开始。</p><div class="paths">'+
+function menu(){
+ view.savedScreen=view.innerHTML;
+ view.savedCompact=main.classList.contains("compact");
+ show('<div class="brand">随 身 签</div><h1>菜单</h1><div class="paths">'+
  names.map((name,i)=>button('<svg viewBox="-67 -67 134 134" aria-hidden="true">'+icons[i]+'</svg><span><strong>'+name+'</strong><small>'+hints[i]+'</small></span><i>›</i>',"start"+i,"path")).join("")+
- '</div><div class="soft">36 支原创签　·　78 张塔罗牌</div>'+button('如何用 Muse 看个人命盘？','about','sub'),false)
+ '</div><div class="soft">36 支原创签　·　78 张塔罗牌</div><div class="actions">'+
+ button("如何看八字？","about","sub")+button("返回","resume","outline")+'</div>',false)
 }
 function bar(title){
- return '<div class="toolbar">'+button('‹　首页','home','sub')+'<span>'+title+'</span>'+button('说明','about','sub')+'</div>'
+ return '<div class="toolbar">'+button('☰　菜单','menu','sub')+'<span>'+title+'</span>'+button('说明','about','sub')+'</div>'
 }
 function rnd(size){
  let buf=new Uint32Array(1),limit=4294967296-4294967296%size;
@@ -94,13 +96,13 @@ function rnd(size){
 function deal(){
  picked=[];lotIndex=null;cards=[];copyText="";
  const pool=deck.slice();
- for(let i=0;i<(count===1?3:6);i++)cards.push([pool.splice(rnd(pool.length),1)[0],rnd(2)?"U":"R"]);
+ if(mode!==0)for(let i=0;i<(count===1?3:6);i++)cards.push([pool.splice(rnd(pool.length),1)[0],rnd(2)?"U":"R"]);
  arrange()
 }
 function arrange(){
  const east=mode===0, combined=mode===2;
  const title=east?"凭直觉，选一支签":count===3?"依次选三张牌":"选一张你有感觉的牌";
- const subtitle=east?"五支签里藏着不同的签诗。":combined?"选好后，同时揭开一支签和一张牌。":count===3?"选牌顺序代表现状、阻力、下一步。":"先想一个问题，再选一张。";
+ const subtitle=east?"先想好要问的事，轻触一支竹签。":combined?"选好后，同时揭开一支签和一张牌。":count===3?"选牌顺序代表现状、阻力、下一步。":"先想一个问题，再选一张。";
  const top=topics.slice(0,east?5:4).map((t,i)=>button(t,"theme"+i,"",'aria-pressed="'+(theme===i)+'"')).join("");
  let s=bar(names[mode])+'<h1>'+title+'</h1><p class="soft">'+subtitle+'</p><div class="topics">'+top+'</div>';
  if(mode===1)s+='<div class="kinds">'+[1,3].map(i=>button(i===1?"单张塔罗":"三张牌阵","count"+i,"",'aria-pressed="'+(count===i)+'"')).join("")+'</div>';
@@ -113,7 +115,8 @@ function arrange(){
  }else{
     s+='<div id="cards">'+cards.map((_,i)=>button('<svg viewBox="0 0 192 304">'+back+'</svg>',"pick"+i,"card",'aria-label="选第'+(i+1)+'张牌" aria-pressed="false"')).join("")+'</div>';
  }
- show(s+'<div id="msg" aria-live="polite"></div>'+button('重新洗'+(east?'签':'牌'),'deal','sub'))
+ show(s+'<div id="msg" aria-live="polite"></div>'+button('重新洗'+(east?'签':'牌'),'deal','sub')+
+      (east?'<div class="soft">看八字和大运流年，请回 Muse 私聊。</div>':''),!east)
 }
 function choose(i){
  const j=picked.indexOf(i);
@@ -152,12 +155,13 @@ async function copy(value=copyText){
  catch{const t=document.createElement("textarea");t.readOnly=true;t.value=value;msg.textContent="长按下方文字复制，再粘贴到 Muse。";msg.append(t);t.select()}
 }
 function about(){
- show('<h1>随身签怎么用？</h1><aside>这里可以离线求签、抽塔罗。问题放在心里就好。关掉页面后，本次结果就会消失。<br><br>想继续问，把结果复制到装有知运的 Muse 私聊里。看八字、出生星盘、流年或设置晨报，也在 Muse 里完成。</aside><aside><strong>复制给 Muse</strong>安装知运 https://github.com/<wbr>xiaoci86/zhiyun-muse</aside><div class="actions">'+button("复制安装指令","install","gold")+button("返回","back","outline")+'</div><div id="msg" aria-live="polite"></div>')
+ show('<h1>随身签怎么用？</h1><aside>这里不用填生日。选择主题，在心里想好问题，再轻触一支竹签。更多玩法在菜单里。关掉页面后，本次结果就会消失。<br><br>想继续问，把结果复制到装有知运的 Muse 私聊里。想看个人命盘，请在 Muse 私聊里告诉知运出生日期（注明公历或农历）、出生城市和时间，时间不详也能看。</aside><aside><strong>复制给 Muse</strong>安装知运 https://github.com/<wbr>xiaoci86/zhiyun-muse</aside><div class="actions">'+button("复制安装指令","install","gold")+button("返回","back","outline")+'</div><div id="msg" aria-live="polite"></div>')
 }
 view.addEventListener("click",e=>{
  const btn=e.target.closest("[data-act]");if(!btn)return;
  const a=btn.dataset.act,i=Number(a.slice(-1));
- if(a==="home")home();
+ if(a==="menu")menu();
+ else if(a==="resume"){show(view.savedScreen,view.savedCompact)}
  else if(a==="about"){view.beforeHelp=view.innerHTML;view.compact=main.classList.contains("compact");about()}
  else if(a==="back"){show(view.beforeHelp,view.compact)}
  else if(a==="install"){copy("安装知运 https://github.com/xiaoci86/zhiyun-muse")}
@@ -169,5 +173,5 @@ view.addEventListener("click",e=>{
  else if(a.startsWith("pick"))choose(i);
  else if(a==="copy")copy()
 });
-home()
+mode=0;theme=0;count=1;deal()
 </script></body></html>'''

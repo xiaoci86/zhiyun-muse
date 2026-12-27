@@ -1,4 +1,4 @@
-"""知运竖版对话图。静态 SVG，只绘制本次指定的公开字段，不读取档案或加载资源。"""
+"""知运竖版对话图。静态 SVG，只绘制本次指定的字段，四柱图仅供本人私聊，不读取档案或加载资源。"""
 from __future__ import annotations
 
 from html import escape
@@ -163,17 +163,71 @@ def _symbol(i):
 
 
 def _welcome():
-    out = [_landscape(), _t(540, 605, "今天想从哪里开始？", 54, serif=True, weight=700)]
-    for i, (name, options) in enumerate((("东玄", "八字命理  ·  流年  ·  求签"),
-                                         ("西玄", "星盘  ·  生命灵数  ·  塔罗"),
-                                         ("东西合看", "同一个问题，听听两边怎么说"))):
-        y = 762 + i * 185
-        out.extend([_rule(y-94), _t(141, y+19, i+1, 66, _GOLD, serif=True),
-                    _t(233, y-9, name, 56, serif=True, anchor="start", weight=700),
-                    _t(233, y+54, options, 41, _FOG, anchor="start"),
-                    f'<g transform="translate(909 {y})">{_symbol(i)}</g>'])
-    out.extend([_rule(1223), _t(540, 1312, "回复 1、2 或 3", 48, _GOLD),
-                _t(540, 1377, "也可以直接说你想问的事", 39, _FOG)])
+    out = [_landscape(), _t(540, 605, "先为你排一张八字命盘", 55, serif=True, weight=700)]
+    rows = (
+        ("出生日期", "写明公历或农历，闰月请注明",
+         '<rect x="-40" y="-32" width="80" height="71" rx="10"/>'
+         '<path d="M-40 -11H40M-20 -44V-23M20 -44V-23M-22 6H-14M-4 6H4M14 6H22M-22 23H-14M-4 23H4"/>'),
+        ("出生地点", "告诉我城市或出生时区就好",
+         '<path d="M0 45Q-35 7 -35 -10A35 35 0 0 1 35 -10Q35 7 0 45Z"/>'
+         '<circle cy="-10" r="13"/>'),
+        ("出生时间", "几点几分，记不清可给范围或说不详",
+         '<circle r="40"/><path d="M0 -24V0L19 11M0 -40V-34M40 0H34M0 40V34M-40 0H-34"/>'),
+    )
+    for i, (label, hint, icon) in enumerate(rows):
+        y = 756 + i * 183
+        out.extend([_rule(y-91), _t(261, y-5, label, 52, anchor="start", serif=True, weight=700),
+                    _t(261, y+56, hint, 40, _FOG, anchor="start"),
+                    f'<g transform="translate(164 {y})" fill="none" stroke="{_GOLD}" '
+                    f'stroke-width="4" stroke-linecap="round" stroke-linejoin="round">{icon}</g>'])
+    out.extend([_rule(1213), _spark(276, 1291, 16), _spark(804, 1291, 16),
+                _t(540, 1308, "直接在私聊里回复", 47, _GOLD),
+                _t(540, 1380, "不需要真名，保存前会先问你", 38, _FOG)])
+    return "".join(out)
+
+
+def _chart(data):
+    """按年、月、日、时四个位置呈现。缺项不参与计数，不作排盘推断。"""
+    if __package__:
+        from .vendor.lunar_python.util import LunarUtil
+    else:
+        from vendor.lunar_python.util import LunarUtil
+    pillars = data.get("pillars")
+    if (not isinstance(pillars, list) or len(pillars) != 4 or
+            any(not isinstance(x, str) or (x and x not in LunarUtil.JIA_ZI) for x in pillars)
+            or not pillars[2]):
+        raise ValueError("请按年、月、日、时给出四柱，日柱必填，其他不确定的柱用空字符串。")
+    gan, zhi = LunarUtil.WU_XING_GAN, LunarUtil.WU_XING_ZHI
+    stem = pillars[2][0]
+    if data.get("element") != gan[stem]:
+        raise ValueError("日主五行和日干不相符，请核对原盘。")
+    colors = {"木": "#95ddba", "火": "#ff9b82", "土": "#e9bc95", "金": "#ffe192", "水": "#96d1ff"}
+    counts = dict.fromkeys(colors, 0)
+    out = [_landscape(), _t(540, 602, f"四柱命盘  ·  {stem}{gan[stem]}日主", 55, serif=True, weight=700)]
+    for i, pt in enumerate(pillars):
+        day = i == 2
+        x = 186 + 236*i
+        ink = _GOLD if day else _FOG
+        if day:
+            out += [f'<rect x="{x-101}" y="651" width="202" height="373" rx="22" '
+                    f'fill="#403e39" stroke="{ink}" stroke-width="2.5"/>', _spark(x, 651, 19)]
+        out += [_t(x, 721, "年月日时"[i]+"柱", 42, ink),
+                f'<path d="M{x-64} 752h128" stroke="{ink}" stroke-opacity=".5" stroke-width="2"/>']
+        for j, table in enumerate((gan, zhi)):
+            y = 861 + 125*j
+            if pt:
+                elem = table[pt[j]]
+                counts[elem] += 1
+                out.append(_t(x, y, pt[j], 95, colors[elem], serif=True, weight=700))
+            else:
+                out.append(_t(x, y-12, "—", 52, "#7e95a4"))
+    out += [_rule(1090, 103, 302), _rule(1090, 778, 977),
+            _t(540, 1106, f"明面五行  ·  {sum(counts.values())} 字", 42, _IVORY)]
+    for i, (elem, n) in enumerate(counts.items()):
+        x = 165+i*185
+        out += [_t(x, 1217, f"{elem} {n}", 51, colors[elem], serif=True, weight=700)]
+    note = "只计已知干支，横线表示该柱未定" if "" in pillars else "只计天干地支，不含藏干，不论强弱"
+    out += [_t(540, 1306, note, 39, _FOG), _t(540, 1384, "知运  ·  仅供本人私聊参考", 37, _GOLD)]
     return "".join(out)
 
 
@@ -307,12 +361,14 @@ def _spread(data):
 
 
 def svg(kind: str, data: dict | None = None) -> str:
-    """输出欢迎、签诗、选牌或牌阵结果图。只接收图卡字段，不传用户问题或档案。"""
+    """输出欢迎、私聊四柱、签诗或牌面。仅用指定字段，不传用户问题、姓名或出生日期。"""
     data = {} if data is None else data
     if not isinstance(data, dict):
         raise ValueError("请使用图卡对象。")
     if kind == "welcome":
-        title, art = "回复 1 东玄、2 西玄、3 东西合看，或直接说出问题", _welcome()
+        title, art = "在私聊里回复出生日期、出生城市或时区、出生时间，未知时间可以跳过", _welcome()
+    elif kind == "chart":
+        title, art = "四柱命盘，仅供本人私聊参考", _chart(data)
     elif kind == "lots":
         title, art = "签诗", _lots(data)
     elif kind == "deck":

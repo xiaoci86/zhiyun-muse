@@ -8,10 +8,10 @@ import re
 import sqlite3
 import east
 
-DEFAULT = dict(tz="Asia/Shanghai",mode="both",draw="auto",reversals=True,tone="natural",
-               focus="",short=False,moon=False,color=True,outfit=False,scene="",city="",
-               weather=False,items=[],avoid=[],history=False,birth=None,nickname="",coords=None)
-CHOICES = dict(mode=("east","west","both"), draw=("auto","manual"),
+DEFAULT = dict(tz="Asia/Shanghai",mode="east",draw="auto",reversals=True,tone="natural",
+               focus="",short=False,moon=False,color=True,outfit=True,scene="",city="",
+               weather=False,items=[],avoid=[],history=False,birth=None,nickname="",coords=None,direction="")
+CHOICES = dict(direction=("","forward","backward"),mode=("east","west","both"), draw=("auto","manual"),
                tone=("natural","direct","gentle","light"),focus=("","work","people","spending"))
 TRANSIENT = {"scene","items","avoid","city","weather","focus","outfit","color","tone","short","mode","moon"}
 def check(test, message):
@@ -37,6 +37,7 @@ def prefs(base, patch):
     check(words(p["nickname"],16) and (not p["nickname"] or p["nickname"].strip()),
           "昵称可留空，最多 16 个字。")
     b=p["birth"]
+    check(not p["direction"] or b is not None,"排运方向只随本人出生资料保留。")
     xy=p["coords"]
     if xy is not None:
         check(b is not None and isinstance(xy,list) and len(xy)==2 and
