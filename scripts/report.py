@@ -2,6 +2,7 @@
 import east
 import life
 import west
+import reading
 
 # 黄历原词和生活联想分开，未提供情境时不编造会面或工作。
 LENSES = {
@@ -121,6 +122,8 @@ def pack(instant, prefs, hand, forecast=None, alt=False, view="today", shift=0):
         text = "\n".join(s for s in (lead, action, ("选一张　左　中　右" if pending else attire or note)) if s)
     else:
         text = "\n".join(s for s in (lead,action,detail.strip(),attire) if s)
+    if prefs.get("birth") and not prefs["short"] and not pending:
+        text+="\n"+reading.personal_day(day,prefs,cal)
     if footer and (not prefs["short"] or not pending):
         text += "\n"+footer
     result = {"text":text, "topic":theme, "day":str(day), "pending":pending,
@@ -132,6 +135,10 @@ def pack(instant, prefs, hand, forecast=None, alt=False, view="today", shift=0):
                     cal["note"], ("结合日牌的建议属于生活联想。" if card else f"「{theme}」是生活联想，未列入原文的行动均为建议。")]
             if personal:
                 why += [personal["pillars"], personal["note"], "参考色按本命日干属"+personal["element"]+"选取。"]
+        if western and prefs.get("birth"):
+            why += ["个人日数按公历出生月日和今天的年月日相加，反复加总各位至一位。"]
+        if personal:
+            why += ["取本命日干和当日日干所属五行，按同类、生出、克出、受克、受生作日常联想。"]
         if card:
             why += [hand["source"]+" · "+face, card["meaning"], card["caution"]]
         elif western:

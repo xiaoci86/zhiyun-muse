@@ -40,9 +40,9 @@ class InstallTest(unittest.TestCase):
         self.write("SKILL.md", "---\nname: zhiyun\n---\n")
         self.write("VERSION", "0.1.0\n")
         self.write("scripts/zhiyun.py", DOCTOR)
-        for sub in ("east.py", "west.py", "life.py", "poster.py", "report.py", "routine.py",
+        for sub in ("guide.py", "panel.py", "orient.py", "astro.py", "pocket.py", "reading.py", "romance.py", "east.py", "west.py", "life.py", "poster.py", "report.py", "routine.py",
                     "tarot.json", "vendor/lunar_python/test.py", "vendor/lunar_python/__init__.py",
-                    "vendor/LICENSE", "vendor/zones.json", "vendor/NOTICE.md", "vendor/tzdata-LICENSE",
+                    "vendor/LICENSE", "vendor/zones.json", "vendor/cities.json", "vendor/NOTICE.md", "vendor/tzdata-LICENSE",
                     "vendor/tzdata-LICENSE_APACHE"):
             self.write("scripts/" + sub)
         for path in ("LICENSE", "README.md", "references/中文/使用.md", "references/skip.txt",

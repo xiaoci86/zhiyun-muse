@@ -10,7 +10,7 @@ import east
 
 DEFAULT = dict(tz="Asia/Shanghai",mode="both",draw="auto",reversals=True,tone="natural",
                focus="",short=False,moon=False,color=True,outfit=False,scene="",city="",
-               weather=False,items=[],avoid=[],history=False,birth=None)
+               weather=False,items=[],avoid=[],history=False,birth=None,nickname="",coords=None)
 CHOICES = dict(mode=("east","west","both"), draw=("auto","manual"),
                tone=("natural","direct","gentle","light"),focus=("","work","people","spending"))
 TRANSIENT = {"scene","items","avoid","city","weather","focus","outfit","color","tone","short","mode","moon"}
@@ -25,7 +25,7 @@ def prefs(base, patch):
     check(isinstance(patch,dict) and not set(patch)-DEFAULT.keys(),"有未识别的设置，请核对。")
     p=DEFAULT | base | patch
     for k,v in DEFAULT.items():
-        if k!="birth":
+        if k not in ("birth","coords"):
             check(type(p[k]) is type(v),"设置类型不正确，请核对 "+k)
     for k,options in CHOICES.items():
         check(p[k] in options,"请核对 "+k+" 选项。")
@@ -34,7 +34,14 @@ def prefs(base, patch):
     for k in ("items","avoid"):
         check(len(p[k])<=32 and all(words(item,32) and item.strip() for item in p[k]),"单品或排除项过多或过长。")
     check(not p["weather"] or p["city"].strip(),"查询天气还需要城市。")
+    check(words(p["nickname"],16) and (not p["nickname"] or p["nickname"].strip()),
+          "昵称可留空，最多 16 个字。")
     b=p["birth"]
+    xy=p["coords"]
+    if xy is not None:
+        check(b is not None and isinstance(xy,list) and len(xy)==2 and
+              all(type(n) in (float,int) and -lim<=n<=lim for n,lim in zip(xy,(90,180))),
+              "排上升需同时提供出生资料以及城市纬度、经度。")
     if b is not None:
         check(isinstance(b,dict) and not b.keys()-{"date","calendar","leap","time","place","tz"} and
               all(words(v) for k,v in b.items() if k!="leap") and type(b.get("leap",False)) is bool,

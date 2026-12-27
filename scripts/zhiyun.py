@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 import east
+import guide
 import life
 import poster
 import report
@@ -19,6 +20,8 @@ import west
 
 VERSION=Path(__file__).resolve().parents[1].joinpath("VERSION").read_text(encoding="utf-8").strip()
 WRITE={"save","trip","bind","pause","skip","forget-birth","clear","keep"}
+PUBLIC={"welcome","locate","lot","picture","pocket"}
+EXTRA=PUBLIC|{"profile","spread","menu"}
 READ={"today","why","outfit","moon","share","preview"}
 
 def weather(state, p, local, persistent):
@@ -70,11 +73,24 @@ def overview(s,now):
                 message="仅显示本机状态。定时任务、聊天送达和设备提醒需分别核对。")
 
 def execute(s,cmd,arg,now,*,confirmed=False,token=None):
-    check(cmd in READ|WRITE|{"show","plan","ask","chart","dispatch","notes"},"无法识别此操作。")
+    check(cmd in READ|WRITE|EXTRA|{"show","plan","ask","chart","dispatch","notes"},"无法识别此操作。")
     check(isinstance(arg,dict),"参数请使用 JSON 对象。")
     if cmd in WRITE:
         check(confirmed,"请先取得本人对这项操作的明确同意。")
-    guest=cmd=="preview" or "prefs" not in s
+    if cmd=="welcome":
+        return guide.welcome(arg)
+    if cmd=="locate":
+        return guide.locate(arg.get("place"))
+    if cmd=="lot":
+        return guide.lot(arg)
+    if cmd=="picture":
+        return {"svg":guide.picture(arg)}
+    if cmd=="pocket":
+        import pocket
+        return {"html":pocket.render()}
+    if cmd=="preview" or (cmd in ("profile","spread") and arg.get("guest") is True):
+        s={}
+    guest="prefs" not in s
     if cmd=="clear":
         check(not s.get("job"),"请先取消并核对宿主任务，再解除本机绑定。")
         s.clear()
@@ -85,11 +101,14 @@ def execute(s,cmd,arg,now,*,confirmed=False,token=None):
     if cmd=="forget-birth":
         if "prefs" in s:
             s["prefs"].pop("birth",None)
+            s["prefs"].pop("coords",None)
         return {"message":"知运未保留生辰或命盘。已保存的摘句及聊天记录请单独检查。"}
     if cmd=="save":
         check("scene" not in arg,"场合请只用于当次或指定日期。")
         old=s.get("prefs",{})
         patch=arg.copy()
+        if "birth" in patch and "coords" not in patch:
+            patch["coords"]=None
         if patch.get("city",old.get("city",""))!=old.get("city","") and "weather" not in patch:
             patch["weather"]=False
         if "weather" in patch or "city" in patch:
@@ -102,6 +121,9 @@ def execute(s,cmd,arg,now,*,confirmed=False,token=None):
             for data in s.get("trips",{}).values():
                 data["weather"]=False
         s["prefs"]=old|patch
+        for key in ("coords","nickname"):
+            if not p[key]:
+                s["prefs"].pop(key,None)
         if p.get("birth") is None:
             s["prefs"].pop("birth",None)
         if "tz" in patch and "tz" in old and p["tz"]!=old["tz"]:
@@ -112,10 +134,18 @@ def execute(s,cmd,arg,now,*,confirmed=False,token=None):
     if not guest:
         check("tz" not in raw,"临时换天气地点用 city。更换报时时区需要单独确认。")
         check("history" not in raw,"保留近期主题需要单独确认保存。")
+    if "birth" in raw and "coords" not in raw:
+        raw=raw|{"coords":None}
     base=r.prefs(s.get("prefs",{}),raw)
     local=now.astimezone(east.get_zone(base["tz"]))
     day=local.date()
     d=str(day)
+    if cmd=="menu":
+        return guide.menu(base)
+    if cmd=="profile":
+        return guide.profile(base,arg,day)
+    if cmd=="spread":
+        return guide.spread(base,arg)
     r.clean(s,day)
     if cmd=="show":
         out=overview(s,now)
@@ -251,36 +281,49 @@ def doctor():
             check("橙色围巾" not in execute(s,"share",{},t)["svg"],"卡片过滤失败。")
             check(len(west._deck())==78 and west.moon(t)["name"],"牌数/月相异常。")
             check(east.reading(date(2024,2,10))["lunar"].endswith("正月初一"),"历法检查失败。")
-    return {"ok":True,"version":VERSION,"checks":["临时档案写入重读","农历","78 张牌双向","同日同牌","月相","穿搭","分享过滤"],
+        check(execute(s,"welcome",{},t)["next"]=="choose","引导异常。")
+        b=dict(date="1990-05-15",calendar="solar",place="杭州",time="14:30",tz="Asia/Shanghai")
+        profile=execute(s,"profile",{"guest":True,"use":{"birth":b}},t)
+        check(profile["east"]["element"] and profile["west"]["sun"]=="金牛座" and
+              profile["west"]["ascendant"]=="处女座","合看异常。")
+        check("svg" in guide.picture({"kind":"lots","number":1}),"签诗图异常。")
+        check(len(execute(s,"spread",{"auto":True},t)["cards"])==3,"牌阵异常。")
+        check("知运" in execute(s,"pocket",{},t)["html"],"离线版异常。")
+    return {"ok":True,"version":VERSION,"checks":["选择流派","个人合看","签诗图","三张牌阵","随身签","临时档案写入重读","农历","78 张牌双向","同日同牌","月相","穿搭","分享过滤"],
             "not_checked":["宿主持久目录","天气联网","Muse 定时和通知"]}
 
 def main():
     for stream in (sys.stdin,sys.stdout,sys.stderr):
         if hasattr(stream,"reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    parser=argparse.ArgumentParser(description="知运 · 中文日签")
-    parser.add_argument("cmd",choices=sorted(READ|WRITE|{"show","notes","plan","dispatch","doctor","ask","chart"}))
+    parser=argparse.ArgumentParser(description="知运 · 东玄与西玄",allow_abbrev=False)
+    parser.add_argument("cmd",choices=sorted(READ|WRITE|EXTRA|{"show","notes","plan","dispatch","doctor","ask","chart"}))
     parser.add_argument("--json",action="store_true",help="从标准输入读取一个 JSON 对象")
     parser.add_argument("--confirm",action="store_true")
     parser.add_argument("--binding")
     parser.add_argument("--svg",action="store_true",help="仅输出 SVG 源文")
+    parser.add_argument("--html",action="store_true",help="输出可独立使用的随身签")
     args=parser.parse_args()
     try:
         arg=json.loads(sys.stdin.read(32769)) if args.json else {}
         check(isinstance(arg,dict),"参数应为 JSON 对象。")
-        check(not args.svg or args.cmd=="share" or (args.cmd=="preview" and arg.get("view")=="share"),
+        check(not args.html or args.cmd=="pocket","仅随身签支持 HTML。")
+        check(not args.svg or args.cmd in ("picture","share") or (args.cmd=="preview" and arg.get("view")=="share"),
               "只有分享卡支持 SVG 输出。")
         check(not args.binding or args.cmd=="dispatch","只有定时发送接受绑定编号。")
         check(args.cmd!="dispatch" or (args.binding and not args.json),"定时发送只使用绑定编号。")
         check(args.cmd not in WRITE or args.confirm,"请取得本人的明确同意。")
         if args.cmd=="doctor":
             out=doctor()
-        elif args.cmd=="preview" or (args.cmd not in WRITE and not (r.directory()/"zhiyun-v1.sqlite3").exists()):
+        elif args.cmd=="preview" or args.cmd in PUBLIC or (
+                args.cmd in ("profile","spread") and arg.get("guest") is True) or (args.cmd not in WRITE and not (r.directory()/"zhiyun-v1.sqlite3").exists()):
             out=execute({},args.cmd,arg,datetime.now(timezone.utc),token=args.binding)
         else:
             with r.store(r.directory()) as s:
                 out=execute(s,args.cmd,arg,datetime.now(timezone.utc),confirmed=args.confirm,token=args.binding)
-        if args.svg:
+        if args.html:
+            print(out["html"])
+        elif args.svg:
             check("svg" in out,"只有分享卡支持 SVG 输出。")
             print(out["svg"])
         else:
