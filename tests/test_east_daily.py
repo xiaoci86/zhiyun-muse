@@ -28,7 +28,7 @@ class EastMorning(TestCase):
         evidence = read(view="why")
         for clue in ("日柱庚辰", "丙子日", "七杀", "年支午", "六冲", "通用黄历"):
             self.assertIn(clue, evidence)
-        self.assertIn("七杀", read())
+        self.assertNotRegex(read(),"七杀|伤官|子午相冲|子辰半合")
         self.assertNotRegex(read(), "塔罗|月相|个人日|正位|逆位|1990|杭州")
         other = dict(BIRTH, date="1990-05-16")
         self.assertIn("正官", read(view="why", birth=other))
@@ -65,8 +65,8 @@ class EastMorning(TestCase):
         self.assertIn("注意",read(short=True))
         self.assertNotIn("日主",read(view="outfit",**opts))
         self.assertIn("白衬衫",read(view="outfit",outfit=False,**opts))
-        for f,key in [("work","事业"),("spending","收支"),("people","人际")]:
-            self.assertIn(key,read(focus=f))
+        for f,key in [("work","事业运"),("spending","财运"),("people","感情运")]:
+            self.assertTrue(read(focus=f).splitlines()[2].startswith(key))
             self.assertIn("自己做的那一步", read(focus=f,**opts))
 
     def test_weather_and_avoid(self):

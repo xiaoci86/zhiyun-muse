@@ -59,9 +59,9 @@ topic 取 general 综合、work 事业、money 财运、love 感情、year 流�
 
 ## 个人日签
 
-1. 已存生辰用 `today`，访客用 `preview --json` 传本次核对过的 `use.birth`，均返回文字。未提供必要生辰时给通用文字。询问依据用 `why`，访客在原请求加 `"view":"why"`，不要凭空补时辰。
+1. 已存生辰用 `today`，访客用 `preview --json` 传本次核对过的 `use.birth`，均返回文字。未提供必要生辰时给通用文字。询问依据用 `why`，访客在原请求加 `"view":"why"`，不要凭空补时辰。默认三栏各两句，第一句说趋势，第二句是建议。用户说「只看结论」时传 `{"use":{"short":true}}`，文字和图上每栏都会只保留第一句。明确同意今后都用短版时，调用 `save --confirm --json` 传 `{"short":true}`，无需改定时任务。
 2. 本人私聊需图且有附件能力时，已存资料用 `today --svg`，访客用 `preview --json --svg` 传同一份输入，成功后将标准输出存成私有的临时 SVG 附件展示。只说「今天的运势」也默认给图。遇到隐私设置关闭、只要文字、临时西方玩法或无附件能力时用文字。不可把 SVG 源码贴进聊天。不要把示例图发作本人当日图。
-3. 如果还要补充衣柜、场合或天气，按原参数取同日的文字，保留具体单品和天气来源，避免再抄一遍整张图。跨日先核对日期。图片展示本人日主、合冲等线索，只限本人私聊。公开分享另用 `share --svg`。不能调用外部转换器或生图服务。
+3. 如果还要补充衣柜、场合或天气，按原参数取同日的文字，保留具体单品和天气来源，避免再抄一遍整张图。跨日先核对日期。图片展示本人日主和当天干支，只限本人私聊。公开分享另用 `share --svg`。不能调用外部转换器或生图服务。
 4. 图片默认打开。仅这次要图可传 `{"use":{"day_card":true}}`。明确同意长期关闭后用 `save --confirm --json` 传 `{"day_card":false}`，不会关掉文字晨报。颜色与衣物开关相互独立。本人从未要求开天气时保持关闭。
 5. 定时任务只调用一次 dispatch，按[发送协议](schedule.md)读取 attachment、caption、text。不能为发图再跑一次 dispatch。
 
@@ -86,7 +86,7 @@ topic 取 general 综合、work 事业、money 财运、love 感情、year 流�
 | 确认存一句话，查看摘句 | keep --confirm / notes | 前者 `{"line":"做完眼前最小的一步。"}`，后者无输入。仅保存经本人选定的文字，最近 50 条。 |
 | 忘记生辰，清空所有资料 | forget-birth --confirm / clear --confirm | 无输入。按 SKILL.md 分别核实授权，清空前先处理宿主任务。 |
 
-选项 mode 为 east、west、both。draw 为 auto、manual。tone 为 natural、gentle、direct、light。focus 可空，或 work、people、spending。布尔开关 short、moon、color、reversals、outfit、weather、history 控制短版、月相、配色、逆位、搭配、联网和近两日的主题参考。outfit、color、day_card 和 reversals 默认开。day_card 控制个人日签图。西方模式仅按本人本次明确要求，不能用旧档 mode 触发。items、avoid 为本人给出的单品或排除项数组。更改抽法只影响未建立的牌序。访客若宿主无法保留 session，明确提醒不能在下次会话恢复，不假称同一张。
+选项 mode 为 east、west、both。draw 为 auto、manual。tone 为 natural、gentle、direct、light。focus 可空，或 work、people、spending。八字日签会按关注点把事业、感情或财运排在最前面。布尔开关 short、moon、color、reversals、outfit、weather、history 控制短版、月相、配色、逆位、搭配、联网和近两日的主题参考。outfit、color、day_card 和 reversals 默认开。day_card 控制个人日签图。西方模式仅按本人本次明确要求，不能用旧档 mode 触发。items、avoid 为本人给出的单品或排除项数组。更改抽法只影响未建立的牌序。访客若宿主无法保留 session，明确提醒不能在下次会话恢复，不假称同一张。
 
 ## 本次、指定日期与长期
 

@@ -44,7 +44,7 @@ class DayImage(unittest.TestCase):
         words=extract(m["svg"])
         self.assertNotRegex(words, "杭州|1990|14:30|真实昵称|私藏|俱乐部|塔罗|星座|庚辰")
         self.assertNotRegex(m["svg"].lower(),r"(<script|<foreignobject|<image|href=|url\(http|onload=)")
-        for k in ["庚金日主逢丙子","七杀","财运","事业运","感情运","宜","忌","注意","幸运色","穿搭"]:
+        for k in ["庚金日主","丙子日","财运","事业运","感情运","宜","忌","注意","幸运色","穿搭"]:
             self.assertIn(k,words)
             self.assertIn(k,m["text"])
         self.assertIn("私藏围巾",m["caption"])
@@ -53,7 +53,8 @@ class DayImage(unittest.TestCase):
     def test_different_people_and_dates(self):
         a=extract(read()["svg"])
         b=extract(read(birth=dict(BIRTH,date="1990-05-16"))["svg"])
-        self.assertIn("辛金日主逢丙子",b)
+        self.assertIn("辛金日主",b)
+        self.assertIn("丙子日",b)
         self.assertNotEqual(a,b)
         self.assertEqual(a,extract(read(MORNING+timedelta(hours=12))["svg"]))
         next_day=extract(read(MORNING+timedelta(days=1))["svg"])
@@ -72,6 +73,25 @@ class DayImage(unittest.TestCase):
             for name in ("yi","ji"):
                 for term in f[name].split("、"):
                     self.assertIn(term,words)
+
+    def test_plain_image_and_short_mode_match(self):
+        # 该虚构档案过去会拿点单时的饮食偏好来暗示感情运。
+        b=dict(BIRTH,date="1990-05-24")
+        regular=read(birth=b)
+        words=extract(regular["svg"])
+        self.assertIn("感情有望升温。可以主动表达好感。",words)
+        for opt in (dict(short=True),dict(tone="direct")):
+            result=read(birth=b, **opt)
+            for version in (result["text"],extract(result["svg"])):
+                self.assertIn("感情有望升温。",version)
+                self.assertNotIn("可以主动表达好感",version)
+                self.assertNotRegex(version,"点单|不吃葱|不吃辣|七杀|子丑相合")
+        for focus,first in [("people","感情运"),("work","事业运"),("spending","财运")]:
+            result=read(focus=focus)
+            self.assertNotIn("提醒 ·",result["caption"])
+            for version in (result["text"],extract(result["svg"])):
+                self.assertEqual(min(("财运","事业运","感情运"),key=version.index),first)
+                self.assertNotRegex(version,"七杀|伤官|子辰半合")
 
     def test_switches(self):
         self.assertNotIn("幸运色",extract(read(color=False)["svg"]))

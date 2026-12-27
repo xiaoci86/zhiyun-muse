@@ -55,8 +55,9 @@ def _morning(instant, prefs, cal, view, style, footer, with_card):
     day = instant.date()
     personal = cal["personal"]
     scene, focus = prefs["scene"], prefs["focus"]
-    fortune = oracle.read(cal)
-    out = {"topic":fortune["title"], "day":str(day), "pending":False, "card":None, "source":None}
+    short = prefs["short"] or prefs["tone"]=="direct"
+    fortune = oracle.read(cal,short=short)
+    out = {"topic":fortune["lead"], "day":str(day), "pending":False, "card":None, "source":None}
     if view == "why":
         lines = [f"{day} · {prefs['tz']}　{cal['ganzhi']}日", personal["pillars"],
                  personal["note"], fortune["why"], style["why"],
@@ -65,25 +66,20 @@ def _morning(instant, prefs, cal, view, style, footer, with_card):
         out["text"] = "\n".join(x for x in lines if x)
         return out
     term = " · "+cal["term"] if cal["term"] else ""
-    lines = [f"{day.month}月{day.day}日 · {cal['ganzhi']}日{term} · 今日运势",
-             fortune["title"]+"   "+fortune["lead"]]
-    short = prefs["short"] or prefs["tone"]=="direct"
-    for title, key in [("财运","money"),("事业运","work"),("感情运","love")]:
-        phrase = fortune[key]
-        lines.append(title+" · "+(phrase.split("，",1)[-1] if short else phrase))
+    lines = [f"{day.month}月{day.day}日 · {cal['ganzhi']}日{term} · {fortune['master']} · 今日运势",
+             fortune["lead"]]
+    for key, title in oracle.sections(focus):
+        lines.append(title+" · "+fortune[key])
     lines.extend([f"宜 {fortune['yi']}　忌 {fortune['ji']}", "注意 · "+fortune["caution"]])
     scene_hint = next(((a,b) for terms,a,b in SCENES if any(t in scene for t in terms)), None)
     extras = []
-    if focus:
-        label = {"work":"事业", "people":"人际", "spending":"收支"}[focus]
-        extras.append(label+"提醒 · "+reading.east_day(cal, focus)["action"])
     if scene_hint:
         extras.append(scene_hint[1] if focus else scene_hint[0])
     if not short:
         if prefs["tone"]=="gentle":
-            extras.append("愿你按自己的节奏，把这一天过得舒展。")
+            extras.append("今天慢慢来就好。")
         elif prefs["tone"]=="light":
-            extras.append("今天挑一句合心意的，试试看。")
+            extras.append("挑一件想做的事，今天就开始吧。")
     lines.extend(extras)
     if style["color"]:
         lines.append("幸运色 · "+style["color"]+("　点缀 · "+style["accent"] if style["accent"] else ""))
@@ -99,7 +95,7 @@ def _morning(instant, prefs, cal, view, style, footer, with_card):
             import dayprint
             out["svg"] = dayprint.svg(day, {"lunar":cal["lunar"], "ganzhi":cal["ganzhi"],
                                            "term":cal["term"]}, fortune,
-                                      {k:v for k,v in style.items() if k!="outfit"})
+                                      {k:v for k,v in style.items() if k!="outfit"}, focus=focus)
         except (ImportError, OSError, KeyError, ValueError, TypeError, IndexError, AttributeError):
             out["image_error"] = "个人日签暂时无法绘制，请用本次文字。"
         else:

@@ -28,16 +28,16 @@ class OracleTests(unittest.TestCase):
         self.assertEqual(cal, original)
         self.assertEqual(result["relation"], "七杀")
         self.assertEqual(result["element"], "火")
-        self.assertIn("庚金日主逢丙子", result["lead"])
-        self.assertIn("子午相冲", result["lead"])
+        self.assertEqual("庚金日主", result["master"])
+        self.assertIn("子午相冲", result["why"])
         self.assertIn("和本命年支午为六冲", result["why"])
-        self.assertIn("子中藏伤官", result["money"])
-        self.assertIn("子辰半合", result["love"])
+        self.assertIn("子中藏癸，对应你的伤官", result["why"])
+        self.assertIn("子辰半合", result["why"])
         for field in ("date", "place", "time", "tz"):
             self.assertNotIn(BIRTH[field], str(result))
         later = oracle.read(east.reading(DAY + timedelta(days=10), BIRTH))
         self.assertEqual(result["relation"], later["relation"])
-        for field in ("title","lead","money","work","love"):
+        for field in ("lead","money","work","love"):
             self.assertNotEqual(result[field], later[field])
 
     def test_incomplete_pillars(self):
@@ -50,16 +50,16 @@ class OracleTests(unittest.TestCase):
 
     def test_wealth(self):
         for day, prefix in (("甲子","甲为偏财"), ("乙丑","乙为正财"),
-                            ("丙寅","寅中藏偏财"), ("庚辰","辰中藏正财")):
-            self.assertTrue(card(day)["money"].startswith(prefix))
+                            ("丙寅","寅中藏甲，对应你的偏财"), ("庚辰","辰中藏乙，对应你的正财")):
+            self.assertIn(prefix,card(day)["why"])
         self.assertIn("流日干支不见财星", card("丙子")["why"])
 
     def test_month_and_palace(self):
-        self.assertIn("月支逢冲", card("丙子","月柱甲午、日柱庚辰")["work"])
-        self.assertIn("月支逢合", card("丙子","月柱乙丑、日柱庚辰")["work"])
-        self.assertIn("子午相冲", card("丙子","日柱庚午")["love"])
-        self.assertIn("子丑相合", card("丙子","日柱乙丑")["love"])
-        self.assertIn("子水生寅木", card("丙子","日柱甲寅")["love"])
+        self.assertIn("月支逢冲", card("丙子","月柱甲午、日柱庚辰")["why"])
+        self.assertIn("月支逢合", card("丙子","月柱乙丑、日柱庚辰")["why"])
+        self.assertIn("子午相冲", card("丙子","日柱庚午")["why"])
+        self.assertIn("子丑相合", card("丙子","日柱乙丑")["why"])
+        self.assertIn("子水生寅木", card("丙子","日柱甲寅")["why"])
         self.assertIn("本命时支午", card("丙子","日柱庚辰、时柱壬午")["why"])
 
     def test_advice_changes_with_pillar_and_next_day(self):
@@ -67,7 +67,7 @@ class OracleTests(unittest.TestCase):
         first = card("丙子",full)
         second = card("丁丑",full)
         self.assertIn("伤官生财",first["why"])
-        self.assertIn("议价",first["money"])
+        self.assertIn("先谈好报酬",first["money"])
         self.assertIn("年支午为六冲",first["why"])
         self.assertIn("时支未为六冲",second["why"])
         self.assertIn("家人",first["caution"])
@@ -89,7 +89,7 @@ class OracleTests(unittest.TestCase):
                 for position in "年月日时":
                     base = "" if position == "日" else "日柱甲寅、"
                     caution = card(day,base+position+"柱"+pillar)["caution"]
-                    self.assertTrue(12 <= len(caution) <= 28)
+                    self.assertTrue(10 <= len(caution) <= 22)
                     results.add(caution)
                 self.assertEqual(len(results),4)
 
@@ -103,8 +103,8 @@ class OracleTests(unittest.TestCase):
                 card(day, pillars)
 
     def test_card_limits_over_full_cycles(self):
-        bounds = {"title":(4,4), "lead":(18,36), "money":(20,36),
-                  "work":(20,36), "love":(20,36), "caution":(12,28),
+        bounds = {"title":(4,4), "lead":(8,20), "money":(14,30),
+                  "work":(14,30), "love":(14,30), "caution":(10,22),
                   "yi":(3,12), "ji":(3,12), "element":(1,1), "relation":(2,2)}
         cycle = oracle.U.JIA_ZI
         self.assertEqual(len(cycle), 60)
@@ -119,8 +119,24 @@ class OracleTests(unittest.TestCase):
                     pair = result[field].split("、")
                     self.assertEqual(len(pair), 2)
                     self.assertNotEqual(pair[0], pair[1])
-                self.assertIn(day, result["lead"])
-                self.assertIn(result["relation"], result["lead"])
+                self.assertIn(day, result["why"])
+                self.assertIn(result["relation"], result["why"])
+                self.assertIn(natal[0],result["master"])
+                for key in ("money","work","love"):
+                    self.assertNotRegex(result[key],"[「」？]|点单|不吃葱|不吃辣|半合|六合|相冲|月支|临日")
+                    self.assertFalse(any(star in result[key] for star in oracle._THEME))
+                    first,second,last=result[key].split("。")
+                    self.assertTrue(4<=len(first)<=15 and 4<=len(second)<=17)
+                    self.assertEqual(last,"")
+
+    def test_every_sentence_including_rare_combinations(self):
+        for group in (oracle._MONEY,oracle._WORK,oracle._LOVE):
+            for choices in group.values():
+                for pair in choices:
+                    summary,action,tail=pair.split("。")
+                    self.assertTrue(4<=len(summary)<=15 and 4<=len(action)<=17,(summary,action))
+                    self.assertNotRegex(pair,r"[？「」]|点单|不吃葱|不吃辣|一定会|必定")
+                    self.assertEqual(tail,"")
 
 
 if __name__ == "__main__":

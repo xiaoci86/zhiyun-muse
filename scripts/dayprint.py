@@ -2,6 +2,7 @@
 from html import escape
 import re
 import scenery
+import oracle
 
 INK = "#0d2030"
 PAPER = "#f7f2e6"
@@ -33,7 +34,7 @@ def _symbol(key, x, y, color):
             f'stroke-linecap="round" stroke-linejoin="round">{paths[key]}</g>')
 
 
-def svg(day, cal, reading, palette):
+def svg(day, cal, reading, palette, *, focus=""):
     """返回可直接查看的独立 SVG。只嵌入本地矢量路径和文字。"""
     if not reading.get("relation"):
         raise ValueError("个人日签需要本次或已保存的八字。")
@@ -55,7 +56,7 @@ def svg(day, cal, reading, palette):
     put('<rect x="78" y="43" width="52" height="52" rx="10" fill="#bd5341"/>'
         '<rect x="83" y="48" width="42" height="42" rx="7" fill="none" stroke="#ffdcc1"/>')
     label(104, 82, "运", 34, center=True, serif=True, weight=700)
-    label(151, 82, "知运  ·  今日运势", 33, GOLD, gap=4)
+    label(151, 82, "知运  ·  "+reading["master"], 33, GOLD, gap=4)
     label(72, 202, reading["title"], 100, "#fff0c9", serif=True, weight=700, gap=11)
     label(79, 259, f"{day.year}年{day.month}月{day.day}日   周{'一二三四五六日'[day.weekday()]}", 35, gap=2)
     lunar = cal['lunar'].split("年")[-1]
@@ -70,17 +71,20 @@ def svg(day, cal, reading, palette):
     y -= 12
     rule(y, True)
 
-    for key, title, color in [("money","财运",GOLD),("work","事业运",JADE),("love","感情运",PEACH)]:
-        lines = _lines(reading[key], 18)
-        height = max(2, len(lines))*57+81
+    colors = {"money":GOLD, "work":JADE, "love":PEACH}
+    for index,(key,title) in enumerate(oracle.sections(focus)):
+        color = colors[key]
+        summary,_,advice = reading[key].partition("。")
+        height = 195 if advice else 166
         mid = y+height//2
         _title_x = 149
         put(_symbol(key, _title_x, mid-26, color))
         label(_title_x, mid+51, title, 39, color, center=True, serif=True, weight=700, gap=3)
-        for index, line in enumerate(lines):
-            label(263, mid+14-(len(lines)-1)*28+57*index, line, 40)
+        label(263, mid-15 if advice else mid+14, summary+"。", 43, weight=600)
+        if advice:
+            label(263, mid+49, advice, 38, "#d3e1e5")
         y += height
-        rule(y, key=="love")
+        rule(y, index==2)
 
     # 宜与忌并列，条目太长时沿顿号分别换行。
     pairs = [("宜", reading["yi"], JADE), ("忌", reading["ji"], PEACH)]
